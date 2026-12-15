@@ -104,6 +104,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "gguf-delta ${GITHUB_REF_NAME}" \
             --generate-notes \
             gguf-delta-* SHA256SUMS.txt
