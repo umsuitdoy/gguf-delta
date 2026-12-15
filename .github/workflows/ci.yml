@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt-and-clippy:
+    name: Format & Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy (bundled-zstd)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Install libzstd-dev
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev
+      - name: Clippy (system-zstd)
+        run: cargo clippy --workspace --all-targets --locked --no-default-features --features system-zstd -- -D warnings
+
+  test-bundled:
+    name: Test (${{ matrix.os }}, bundled-zstd)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run unit and conformance tests
+        run: cargo test --workspace --release --locked
+      - name: Build release binary
+        run: cargo build --workspace --release --locked
+      - name: Smoke check CLI
+        run: cargo run --release --locked --bin gguf-delta -- --version
+
+  test-system-zstd:
+    name: Test (ubuntu-latest, system-zstd & offline script)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install libzstd-dev
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev
+      - name: Run tests with system-zstd
+        run: cargo test --workspace --release --locked --no-default-features --features system-zstd
+      - name: Build and test via registry-free rustc script
+        run: sh tools/build-offline.sh --test
+      - name: Smoke check offline binary
+        run: ./target/offline/gguf-delta --version

@@ -1,0 +1,19 @@
+[package]
+name = "gdelta-core"
+version = "0.3.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Bit-exact, quantization-aware delta compression library for GGUF files (GDL2 v2)"
+readme = "../../README.md"
+keywords = ["gguf", "delta-compression", "llm", "quantization", "zstd"]
+categories = ["compression"]
+publish = false
+
+[features]
+default = ["bundled-zstd"]
+bundled-zstd = ["dep:zstd-sys"]
+system-zstd = []
+
+[dependencies]
+# Keep bundled Zstandard 1.5.7 aligned with the reference guard encoder.
+zstd-sys = { version = "=2.1.3", default-features = false, optional = true }

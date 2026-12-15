@@ -1,0 +1,677 @@
+{
+  "date_local": "2026-12-15",
+  "timezone": "Asia/Saigon",
+  "project": "gguf-delta v0.3.0 / GDL2 v2",
+  "provenance": {
+    "type": "Session measurements transcribed from console output and cross-checked against existing logs. This is a summary, not a raw log.",
+    "units": {
+      "MB": 1000000,
+      "MiB": 1048576,
+      "advantage": "baseline bytes / patch bytes",
+      "relative_l2": "norm(target - base) / norm(base)"
+    },
+    "environment": "Windows x64, Python 3.14.7, numpy 2.5.4, compression.zstd 1.5.7",
+    "source_sha256": {
+      "plugins/cand_r2.py": "73c1e2f1a57c2c008595c54efe6330888b145183d17f9b077e841fe0150d5d47",
+      "plugins/_gdelta_kernel.c": "5fc22c81283260c8612024bdff2a5f269bb9f948a73d367d044fd54f90adca64",
+      "gguf-delta-rust/target/release/gguf-delta.exe": "8bcf69159636deedf8d62699635a43ee447895c4574bbbeafb856bd123b3ebda",
+      "data/manifest.json": "8c9100a5b712aa65b9bb20e5096f6db321fd9f46f827c6c224e8d21bb87932ea"
+    },
+    "original_log_sha256": {
+      "strong_baselines_12pairs.json": "0aee7d91e6e80a278a1fbcfea768a5cb1a08da8fa8decac7ae80d235060d3022",
+      "phase3_rust_10pairs.json": "6b260472923b2c08bbf1b04be448a38bd9cd1ba29ff7fda51c0e7bf8f4dbd74c",
+      "phase3_rust_8b.json": "ce7d6672ea427dfe3ea146c00eadbcf582373fa5065b2bc79bd3338eaddd70bf"
+    }
+  },
+  "original_12_pairs": {
+    "05b_R3_awq_imat": {
+      "target_bytes": 397808192,
+      "rust_default_bytes": 98684231,
+      "block_plane_zstd3_original_bytes": 275844490,
+      "base_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "target_sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+      "diff_j8_working_set_MiB": 303.09
+    },
+    "05b_R1_ablit": {
+      "target_bytes": 397808128,
+      "rust_default_bytes": 37991206,
+      "block_plane_zstd3_original_bytes": 105305469,
+      "base_sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+      "target_sha256": "0cdecf9044c3e309395069715e6a52bf78a65688fb33475c382ecb4e628c090d",
+      "diff_j8_working_set_MiB": 182.57
+    },
+    "05b_R1_josie": {
+      "target_bytes": 491402624,
+      "rust_default_bytes": 42698269,
+      "block_plane_zstd3_original_bytes": 329199446,
+      "base_sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+      "target_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+      "diff_j8_working_set_MiB": 296.24
+    },
+    "05b_R2_base_inst": {
+      "target_bytes": 397808192,
+      "rust_default_bytes": 161111382,
+      "block_plane_zstd3_original_bytes": 248664220,
+      "base_sha256": "48c8e8e8d2503b92dc7a719312e541984b5e0f004ad360018ecfccf15255a643",
+      "target_sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+      "diff_j8_working_set_MiB": 333.11
+    },
+    "15b_R1_ablit": {
+      "target_bytes": 986049088,
+      "rust_default_bytes": 110252536,
+      "block_plane_zstd3_original_bytes": 296721906,
+      "base_sha256": "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
+      "target_sha256": "59aa9f44bde5349dbe292d7024d197db605f422b8baf65f3246a59abbde4e8e9",
+      "diff_j8_working_set_MiB": 305.86
+    },
+    "15b_R2_base_inst": {
+      "target_bytes": 986048768,
+      "rust_default_bytes": 147961414,
+      "block_plane_zstd3_original_bytes": 367374877,
+      "base_sha256": "ea47cef917fa77a3458206d0848f81dd033dfb859bbb3b176bf6006d3b620814",
+      "target_sha256": "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
+      "diff_j8_working_set_MiB": 316.02
+    },
+    "15b_R3_q4_to_q6": {
+      "target_bytes": 1272740096,
+      "rust_default_bytes": 357634023,
+      "block_plane_zstd3_original_bytes": 888132140,
+      "base_sha256": "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
+      "target_sha256": "1b01b4ea4ccdd5aa6a5972790002e120a5d500a5175be571114d642a8db4d14e",
+      "diff_j8_working_set_MiB": 290.99
+    },
+    "R_neg_uncorr": {
+      "target_bytes": 14713088,
+      "rust_default_bytes": 14542827,
+      "block_plane_zstd3_original_bytes": 14553937,
+      "base_sha256": "eb8e38fba452b023841d7da955699c515e5108f467faab1aae197fa9ff914a44",
+      "target_sha256": "5d08088744e5a0d3e716fdad7856fb97e90dd9c8ffade4673327cfe187b3b713",
+      "diff_j8_working_set_MiB": 315.94
+    },
+    "holdout_R2_llama1b": {
+      "target_bytes": 807694464,
+      "rust_default_bytes": 390956588,
+      "block_plane_zstd3_original_bytes": 557141729,
+      "base_sha256": "fba8ef91db3c695ecf77ec69f1124032ff8d70a40a39056fa8a3d8d0b5ef5906",
+      "target_sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
+      "diff_j8_working_set_MiB": 318.27
+    },
+    "holdout_R3_llama1b_q6": {
+      "target_bytes": 1021800480,
+      "rust_default_bytes": 268536273,
+      "block_plane_zstd3_original_bytes": 675666339,
+      "base_sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
+      "target_sha256": "663ac8413e6d64a1412840c76bd1300ac19293454ae6802ff3c9b5543f93b531",
+      "diff_j8_working_set_MiB": 306.74
+    },
+    "8b_R1_llama31_ablit": {
+      "target_bytes": 4920734720,
+      "rust_default_bytes": 2389032170,
+      "block_plane_zstd3_original_bytes": 3354750929,
+      "base_sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+      "target_sha256": "c6be866583f7bddb437b8ccd988fc499c98f1846934a1f3d48de7777313057cb",
+      "diff_j8_working_set_MiB": 317.51
+    },
+    "8b_R3_llama31_q4_to_q6": {
+      "target_bytes": 6596011424,
+      "rust_default_bytes": 2057665852,
+      "block_plane_zstd3_original_bytes": 5183605601,
+      "base_sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+      "target_sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587",
+      "diff_j8_working_set_MiB": 295.39
+    }
+  },
+  "josie": {
+    "pair_id": "05b_R1_josie",
+    "base_tensor": "token_embd.weight",
+    "target_tensor": "output.weight",
+    "ggml_type": "Q8_0",
+    "shape_ggml": [
+      896,
+      151936
+    ],
+    "matched_bytes": 144643072,
+    "tensor_sha256": "4962347ae567a973bff48f8185d1d5e1e071a895da8566cd88a5ee2d3acb2371",
+    "baseline_method": "Tensor size accounting only. Reuse header byte count from prior log. Compare same-size XOR raw/BG2/BG4/block-plane with standalone raw/BG4/block-plane. Charge 32 bytes per tensor, including exact references. Level applies to tensor payloads.",
+    "header_bytes": 3372,
+    "n_tensors": 291,
+    "bytes_per_tensor": 32,
+    "block_plane_xor_estimated_bytes": {
+      "zstd3": {
+        "alias_off": 329199446,
+        "alias_on": 194633019,
+        "standalone_output_payload": 134566427
+      },
+      "zstd19": {
+        "alias_off": 319414559,
+        "alias_on": 185269105,
+        "standalone_output_payload": 134145454
+      }
+    },
+    "bitx_zipnn_reimplementation_estimated_bytes": {
+      "zstd3": {
+        "alias_off": 342418487,
+        "alias_on": 205475413
+      },
+      "zstd19": {
+        "alias_off": 330116069,
+        "alias_on": 193362759
+      }
+    },
+    "rust_diff_apply_j8": {
+      "alias_on": {
+        "patch_bytes": 42698269,
+        "output_record_bytes": 3770,
+        "output_record_count": 130,
+        "copy_bytes": 144643072,
+        "rest_bytes": 42694499,
+        "sha256_ok": true
+      },
+      "alias_off": {
+        "patch_bytes": 179736809,
+        "output_record_bytes": 137042310,
+        "output_record_count": 130,
+        "copy_bytes": 0,
+        "rest_bytes": 42694499,
+        "sha256_ok": true
+      }
+    }
+  },
+  "entropy": {
+    "method": "Python cand_r2, process-local overrides. Set _compress level. For Zstd only, set no_hdr_rans, limit _rank_trials to (rm & 1, Zstd(ranks.tobytes()), 0), fail if _ans_encode is called. Preserve alias selection, framing and external guard. Decode with unmodified Rust apply -j 8. The standalone Zstd-9 guard never won.",
+    "elapsed_note": "Whole experiment wall time, including verification. Timing is not comparable across kernels.",
+    "runs": [
+      {
+        "pair_id": "05b_R1_josie",
+        "zstd_level": 3,
+        "allow_contextual_rans": false,
+        "patch_bytes": 75110353,
+        "ledger_bytes": {
+          "metadata": 4116,
+          "headers": 13226133,
+          "side_info": 1623083,
+          "residuals": 60257021,
+          "fallback_raw": 0
+        },
+        "kernel": "NumPy",
+        "mode": "framed",
+        "rust_apply_target_verified": true,
+        "external_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+        "elapsed_total_seconds": 107.45
+      },
+      {
+        "pair_id": "holdout_R3_llama1b_q6",
+        "zstd_level": 3,
+        "allow_contextual_rans": false,
+        "patch_bytes": 340909606,
+        "ledger_bytes": {
+          "metadata": 1968,
+          "headers": 33970651,
+          "side_info": 56484,
+          "residuals": 306880503,
+          "fallback_raw": 0
+        },
+        "kernel": "NumPy",
+        "mode": "framed",
+        "rust_apply_target_verified": true,
+        "external_sha256": "663ac8413e6d64a1412840c76bd1300ac19293454ae6802ff3c9b5543f93b531",
+        "elapsed_total_seconds": 172.81
+      },
+      {
+        "pair_id": "holdout_R2_llama1b",
+        "zstd_level": 3,
+        "allow_contextual_rans": false,
+        "patch_bytes": 486033479,
+        "ledger_bytes": {
+          "metadata": 2845,
+          "headers": 53184735,
+          "side_info": 1274358,
+          "residuals": 431554658,
+          "fallback_raw": 16883
+        },
+        "kernel": "NumPy",
+        "mode": "framed",
+        "rust_apply_target_verified": true,
+        "external_sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
+        "elapsed_total_seconds": 159.39
+      },
+      {
+        "pair_id": "05b_R1_ablit",
+        "zstd_level": 3,
+        "allow_contextual_rans": false,
+        "patch_bytes": 64134604,
+        "ledger_bytes": {
+          "metadata": 3009,
+          "headers": 10973831,
+          "side_info": 994261,
+          "residuals": 52163503,
+          "fallback_raw": 0
+        },
+        "kernel": "NumPy",
+        "mode": "framed",
+        "rust_apply_target_verified": true,
+        "external_sha256": "0cdecf9044c3e309395069715e6a52bf78a65688fb33475c382ecb4e628c090d",
+        "elapsed_total_seconds": 40.45
+      },
+      {
+        "pair_id": "05b_R1_josie",
+        "zstd_level": 3,
+        "allow_contextual_rans": true,
+        "patch_bytes": 42697835,
+        "ledger_bytes": {
+          "metadata": 4116,
+          "headers": 12294254,
+          "side_info": 1874826,
+          "residuals": 28524639,
+          "fallback_raw": 0
+        },
+        "kernel": "C",
+        "mode": "framed",
+        "rust_apply_target_verified": true,
+        "external_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+        "elapsed_total_seconds": 55.36
+      },
+      {
+        "pair_id": "05b_R1_josie",
+        "zstd_level": 3,
+        "allow_contextual_rans": false,
+        "patch_bytes": 75110353,
+        "ledger_bytes": {
+          "metadata": 4116,
+          "headers": 13226133,
+          "side_info": 1623083,
+          "residuals": 60257021,
+          "fallback_raw": 0
+        },
+        "kernel": "C",
+        "mode": "framed",
+        "rust_apply_target_verified": true,
+        "external_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+        "elapsed_total_seconds": 49.76
+      },
+      {
+        "pair_id": "05b_R1_josie",
+        "zstd_level": 5,
+        "allow_contextual_rans": true,
+        "patch_bytes": 42698725,
+        "ledger_bytes": {
+          "metadata": 3969,
+          "headers": 12317363,
+          "side_info": 1852754,
+          "residuals": 28524639,
+          "fallback_raw": 0
+        },
+        "kernel": "C",
+        "mode": "framed",
+        "rust_apply_target_verified": true,
+        "external_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+        "elapsed_total_seconds": 48.62
+      },
+      {
+        "pair_id": "05b_R1_josie",
+        "zstd_level": 5,
+        "allow_contextual_rans": false,
+        "patch_bytes": 72249935,
+        "ledger_bytes": {
+          "metadata": 3969,
+          "headers": 13464090,
+          "side_info": 1615151,
+          "residuals": 57166725,
+          "fallback_raw": 0
+        },
+        "kernel": "C",
+        "mode": "framed",
+        "rust_apply_target_verified": true,
+        "external_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+        "elapsed_total_seconds": 29.44,
+        "ledger_note": "Side info calculated as patch size minus metadata, headers, residuals and fallback."
+      }
+    ]
+  },
+  "memory": {
+    "source_pair": "15b_R3_q4_to_q6",
+    "method": "Concatenate matching Q4_K -> Q6_K tensors in base offset order. Take 64 tiles, 1024 columns, 1024 rows per tile. Use aligned 4096-byte GGUF v3 headers. Measure each isolated child with GetProcessMemoryInfo. One run per layout and thread count. diff --guard off followed by verify.",
+    "base_payload_bytes": 37748736,
+    "target_payload_bytes": 55050240,
+    "header_bytes": 4096,
+    "target_payload_sha256": "824904a4655b7738e59a4e51744081e7cad75b1a9fbcfc735de85d060c7ea229",
+    "runs": [
+      {
+        "tensors": 64,
+        "tiles_per_tensor": 1,
+        "max_target_tensor_MiB": 0.8203125,
+        "threads": 1,
+        "quant_records": 64,
+        "diff_peak_ws_MiB": 39.53,
+        "diff_peak_commit_MiB": 63.86,
+        "verify_peak_ws_MiB": 9.1,
+        "verify_peak_commit_MiB": 17.23,
+        "verify_target_verified": true
+      },
+      {
+        "tensors": 64,
+        "tiles_per_tensor": 1,
+        "max_target_tensor_MiB": 0.8203125,
+        "threads": 8,
+        "quant_records": 64,
+        "diff_peak_ws_MiB": 39.95,
+        "diff_peak_commit_MiB": 64.46,
+        "verify_peak_ws_MiB": 28.39,
+        "verify_peak_commit_MiB": 123.64,
+        "verify_target_verified": true
+      },
+      {
+        "tensors": 8,
+        "tiles_per_tensor": 8,
+        "max_target_tensor_MiB": 6.5625,
+        "threads": 1,
+        "quant_records": 64,
+        "diff_peak_ws_MiB": 45.09,
+        "diff_peak_commit_MiB": 71.57,
+        "verify_peak_ws_MiB": 9.09,
+        "verify_peak_commit_MiB": 17.23,
+        "verify_target_verified": true
+      },
+      {
+        "tensors": 8,
+        "tiles_per_tensor": 8,
+        "max_target_tensor_MiB": 6.5625,
+        "threads": 8,
+        "quant_records": 64,
+        "diff_peak_ws_MiB": 280.34,
+        "diff_peak_commit_MiB": 392.19,
+        "verify_peak_ws_MiB": 28.38,
+        "verify_peak_commit_MiB": 123.66,
+        "verify_target_verified": true
+      },
+      {
+        "tensors": 1,
+        "tiles_per_tensor": 64,
+        "max_target_tensor_MiB": 52.5,
+        "threads": 1,
+        "quant_records": 64,
+        "diff_peak_ws_MiB": 48.19,
+        "diff_peak_commit_MiB": 73.85,
+        "verify_peak_ws_MiB": 9.07,
+        "verify_peak_commit_MiB": 17.21,
+        "verify_target_verified": true
+      },
+      {
+        "tensors": 1,
+        "tiles_per_tensor": 64,
+        "max_target_tensor_MiB": 52.5,
+        "threads": 8,
+        "quant_records": 64,
+        "diff_peak_ws_MiB": 281.62,
+        "diff_peak_commit_MiB": 392.24,
+        "verify_peak_ws_MiB": 28.37,
+        "verify_peak_commit_MiB": 123.65,
+        "verify_target_verified": true
+      }
+    ]
+  },
+  "llama8b": {
+    "pair_id": "8b_R1_llama31_ablit",
+    "exact_count": 0,
+    "tensor_count": 292,
+    "max_tensor_bytes": 430940160,
+    "max_tensor_name": "output.weight",
+    "norms": {
+      "attn_norm": {
+        "relative_l2_by_layer": [
+          0.10139638930559158,
+          0.06742297112941742,
+          0.052918437868356705,
+          0.04704011604189873,
+          0.0460207536816597,
+          0.04165218025445938,
+          0.0388353168964386,
+          0.03695229813456535,
+          0.02962622418999672,
+          0.022354772314429283,
+          0.02576860599219799,
+          0.026121046394109726,
+          0.025618599727749825,
+          0.01830262318253517,
+          0.01987515017390251,
+          0.014217164367437363,
+          0.017152702435851097,
+          0.014157945290207863,
+          0.019623616710305214,
+          0.016118627041578293,
+          0.018485164269804955,
+          0.017817337065935135,
+          0.0180299524217844,
+          0.0199247095733881,
+          0.018682250753045082,
+          0.01957288570702076,
+          0.016962530091404915,
+          0.01898927055299282,
+          0.016981927677989006,
+          0.02384263090789318,
+          0.014307775534689426,
+          0.019938699901103973
+        ],
+        "median": 0.019899929873645306,
+        "layers_over_10pct": 1
+      },
+      "ffn_norm": {
+        "relative_l2_by_layer": [
+          0.1138548031449318,
+          0.07099900394678116,
+          0.05643293261528015,
+          0.05557473376393318,
+          0.05460773780941963,
+          0.04952079430222511,
+          0.04600059613585472,
+          0.0414172001183033,
+          0.03805018961429596,
+          0.03806419298052788,
+          0.034310419112443924,
+          0.03234555572271347,
+          0.029926441609859467,
+          0.02982434071600437,
+          0.027718404307961464,
+          0.02754662185907364,
+          0.027019718661904335,
+          0.026712078601121902,
+          0.026716500520706177,
+          0.026711175218224525,
+          0.026714015752077103,
+          0.025437794625759125,
+          0.025337880477309227,
+          0.025978893041610718,
+          0.025861263275146484,
+          0.027997581288218498,
+          0.030287107452750206,
+          0.030511656776070595,
+          0.03018350712954998,
+          0.029584253206849098,
+          0.029254039749503136,
+          0.025135334581136703
+        ],
+        "median": 0.02987539116293192,
+        "layers_over_10pct": 1
+      }
+    },
+    "rope": {
+      "base": {
+        "file": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+        "transition_indices": [
+          29,
+          30,
+          31,
+          32,
+          33,
+          34
+        ],
+        "observed_64": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.2074838876724243,
+          1.5534145832061768,
+          2.026313066482544,
+          2.6945300102233887,
+          3.684253215789795,
+          5.257327079772949,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0
+        ],
+        "max_abs_error": {
+          "10000": 7.0,
+          "500000": 6.880440768242124e-07
+        }
+      },
+      "target": {
+        "file": "Meta-Llama-3.1-8B-Instruct-abliterated-Q4_K_M.gguf",
+        "transition_indices": [
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49
+        ],
+        "observed_64": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.143270492553711,
+          1.3603488206863403,
+          1.6280388832092285,
+          1.9624499082565308,
+          2.3870468139648438,
+          2.9374001026153564,
+          3.6701674461364746,
+          4.681482315063477,
+          6.148653984069824,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0
+        ],
+        "max_abs_error": {
+          "10000": 4.3014540285213343e-07,
+          "500000": 7.0
+        }
+      },
+      "b3472_default_theta": 10000,
+      "config_2024_07_26": "30826a45442edec2edb7b6cb62c13934a8d707d4",
+      "gguf_upload_2024_07_28": "87750d684fab31f6f01fd40fa3ee053933d84b4e",
+      "config_2024_08_01": "2a23c515ba358321992b405d6e0b3189086748fa"
+    },
+    "svd_from_original_audit_only": {
+      "layer": 8,
+      "rows": "first 512",
+      "ffn_down_top1_energy_percent": 1.0,
+      "attn_q_top1_energy_percent": 1.8,
+      "recomputed": false
+    },
+    "conclusion": "Broad drift observed. The historical missing theta is consistent with RoPE. The cause of weight drift is unresolved."
+  }
+}

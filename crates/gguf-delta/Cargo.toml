@@ -1,0 +1,18 @@
+[package]
+name = "gguf-delta"
+version = "0.3.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Bit-exact, quantization-aware delta compression CLI for GGUF models (GDL2 v2)"
+readme = "../../README.md"
+keywords = ["gguf", "delta-compression", "llm", "quantization", "cli"]
+categories = ["command-line-utilities", "compression"]
+publish = false
+
+[dependencies]
+gdelta-core = { path = "../gdelta-core", default-features = false }
+
+[features]
+default = ["bundled-zstd"]
+bundled-zstd = ["gdelta-core/bundled-zstd"]
+system-zstd = ["gdelta-core/system-zstd"]

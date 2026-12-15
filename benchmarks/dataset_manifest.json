@@ -1,0 +1,260 @@
+{
+  "files": {
+    "dev_0.5b/qwen_base.gguf": {
+      "size": 397805440,
+      "sha256": "48c8e8e8d2503b92dc7a719312e541984b5e0f004ad360018ecfccf15255a643",
+      "arch": "qwen2",
+      "n_tensors": 290,
+      "bytes_by_type": {
+        "F32": 286208,
+        "Q8_0": 146105344,
+        "Q5_0": 173150208,
+        "Q6_K": 42900480,
+        "Q4_K": 29417472
+      },
+      "locked": false
+    },
+    "dev_0.5b/qwen_inst_ablit.gguf": {
+      "size": 397808128,
+      "sha256": "0cdecf9044c3e309395069715e6a52bf78a65688fb33475c382ecb4e628c090d",
+      "arch": "qwen2",
+      "n_tensors": 290,
+      "bytes_by_type": {
+        "F32": 286208,
+        "Q8_0": 146105344,
+        "Q5_0": 173150208,
+        "Q6_K": 42900480,
+        "Q4_K": 29417472
+      },
+      "locked": false
+    },
+    "dev_0.5b/qwen_inst_imat.gguf": {
+      "size": 397808192,
+      "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+      "arch": "qwen2",
+      "n_tensors": 290,
+      "bytes_by_type": {
+        "Q8_0": 146105344,
+        "F32": 286208,
+        "Q6_K": 42900480,
+        "Q5_0": 173150208,
+        "Q4_K": 29417472
+      },
+      "locked": false
+    },
+    "dev_0.5b/qwen_inst_std.gguf": {
+      "size": 491400032,
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "arch": "qwen2",
+      "n_tensors": 291,
+      "bytes_by_type": {
+        "Q8_0": 146105344,
+        "Q5_0": 266742784,
+        "F32": 286208,
+        "Q6_K": 42900480,
+        "Q4_K": 29417472
+      },
+      "locked": false
+    },
+    "dev_0.5b/qwen_josie.gguf": {
+      "size": 491402624,
+      "sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+      "arch": "qwen2",
+      "n_tensors": 291,
+      "bytes_by_type": {
+        "Q8_0": 146105344,
+        "F32": 286208,
+        "Q5_0": 266742784,
+        "Q6_K": 42900480,
+        "Q4_K": 29417472
+      },
+      "locked": false
+    },
+    "dev_1.5b/qwen15b_base.gguf": {
+      "size": 986048544,
+      "sha256": "ea47cef917fa77a3458206d0848f81dd033dfb859bbb3b176bf6006d3b620814",
+      "arch": "qwen2",
+      "n_tensors": 338,
+      "bytes_by_type": {
+        "Q6_K": 354009600,
+        "F32": 579584,
+        "Q4_K": 625508352
+      },
+      "locked": false
+    },
+    "dev_1.5b/qwen15b_inst_ablit.gguf": {
+      "size": 986049088,
+      "sha256": "59aa9f44bde5349dbe292d7024d197db605f422b8baf65f3246a59abbde4e8e9",
+      "arch": "qwen2",
+      "n_tensors": 338,
+      "bytes_by_type": {
+        "Q6_K": 354009600,
+        "F32": 579584,
+        "Q4_K": 625508352
+      },
+      "locked": false
+    },
+    "dev_1.5b/qwen15b_inst_imat.gguf": {
+      "size": 986048768,
+      "sha256": "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
+      "arch": "qwen2",
+      "n_tensors": 338,
+      "bytes_by_type": {
+        "Q6_K": 354009600,
+        "F32": 579584,
+        "Q4_K": 625508352
+      },
+      "locked": false
+    },
+    "dev_1.5b/qwen15b_inst_q6k.gguf": {
+      "size": 1272740096,
+      "sha256": "1b01b4ea4ccdd5aa6a5972790002e120a5d500a5175be571114d642a8db4d14e",
+      "arch": "qwen2",
+      "n_tensors": 338,
+      "bytes_by_type": {
+        "Q6_K": 1266209280,
+        "F32": 579584
+      },
+      "locked": false
+    },
+    "holdout_llama1b/llama1b_base.gguf": {
+      "size": 807690688,
+      "sha256": "fba8ef91db3c695ecf77ec69f1124032ff8d70a40a39056fa8a3d8d0b5ef5906",
+      "arch": "llama",
+      "n_tensors": 147,
+      "bytes_by_type": {
+        "F32": 270464,
+        "Q6_K": 332451840,
+        "Q4_K": 467140608
+      },
+      "locked": true
+    },
+    "holdout_llama1b/llama1b_inst.gguf": {
+      "size": 807694464,
+      "sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
+      "arch": "llama",
+      "n_tensors": 147,
+      "bytes_by_type": {
+        "F32": 270464,
+        "Q6_K": 332451840,
+        "Q4_K": 467140608
+      },
+      "locked": true
+    },
+    "holdout_llama1b/llama1b_inst_q6k.gguf": {
+      "size": 1021800480,
+      "sha256": "663ac8413e6d64a1412840c76bd1300ac19293454ae6802ff3c9b5543f93b531",
+      "arch": "llama",
+      "n_tensors": 147,
+      "bytes_by_type": {
+        "F32": 270464,
+        "Q6_K": 1013698560
+      },
+      "locked": true
+    },
+    "neg_control/neg_base.gguf": {
+      "size": 14713088,
+      "sha256": "eb8e38fba452b023841d7da955699c515e5108f467faab1aae197fa9ff914a44",
+      "arch": "synthetic_neg",
+      "n_tensors": 3,
+      "bytes_by_type": {
+        "Q4_K": 2359296,
+        "Q6_K": 3440640,
+        "Q8_0": 8912896
+      },
+      "locked": false
+    },
+    "neg_control/neg_target.gguf": {
+      "size": 14713088,
+      "sha256": "5d08088744e5a0d3e716fdad7856fb97e90dd9c8ffade4673327cfe187b3b713",
+      "arch": "synthetic_neg",
+      "n_tensors": 3,
+      "bytes_by_type": {
+        "Q4_K": 2359296,
+        "Q6_K": 3440640,
+        "Q8_0": 8912896
+      },
+      "locked": false
+    }
+  },
+  "suites": {
+    "dev_0.5b": [
+      {
+        "id": "05b_R3_awq_imat",
+        "regime": "R3_ReQuant",
+        "label": "0.5B AWQ-Std -> Imatrix Q4_K_M",
+        "base": "dev_0.5b/qwen_inst_std.gguf",
+        "target": "dev_0.5b/qwen_inst_imat.gguf"
+      },
+      {
+        "id": "05b_R1_ablit",
+        "regime": "R1_FineTune",
+        "label": "0.5B Instruct -> Abliterated Q4_K_M",
+        "base": "dev_0.5b/qwen_inst_imat.gguf",
+        "target": "dev_0.5b/qwen_inst_ablit.gguf"
+      },
+      {
+        "id": "05b_R1_josie",
+        "regime": "R1_FineTune",
+        "label": "0.5B Instruct -> Josiefied SFT (untied)",
+        "base": "dev_0.5b/qwen_inst_imat.gguf",
+        "target": "dev_0.5b/qwen_josie.gguf"
+      },
+      {
+        "id": "05b_R2_base_inst",
+        "regime": "R2_BaseInst",
+        "label": "0.5B Base -> Instruct Q4_K_M",
+        "base": "dev_0.5b/qwen_base.gguf",
+        "target": "dev_0.5b/qwen_inst_imat.gguf"
+      }
+    ],
+    "dev_1.5b": [
+      {
+        "id": "15b_R1_ablit",
+        "regime": "R1_FineTune",
+        "label": "1.5B Instruct -> Abliterated Q4_K_M",
+        "base": "dev_1.5b/qwen15b_inst_imat.gguf",
+        "target": "dev_1.5b/qwen15b_inst_ablit.gguf"
+      },
+      {
+        "id": "15b_R2_base_inst",
+        "regime": "R2_BaseInst",
+        "label": "1.5B Base -> Instruct Q4_K_M",
+        "base": "dev_1.5b/qwen15b_base.gguf",
+        "target": "dev_1.5b/qwen15b_inst_imat.gguf"
+      },
+      {
+        "id": "15b_R3_q4_to_q6",
+        "regime": "R3_CrossQuant",
+        "label": "1.5B Instruct Q4_K_M -> Q6_K",
+        "base": "dev_1.5b/qwen15b_inst_imat.gguf",
+        "target": "dev_1.5b/qwen15b_inst_q6k.gguf"
+      }
+    ],
+    "neg_control": [
+      {
+        "id": "R_neg_uncorr",
+        "regime": "R_neg",
+        "label": "Synthetic Same-Shape Uncorrelated Weights",
+        "base": "neg_control/neg_base.gguf",
+        "target": "neg_control/neg_target.gguf"
+      }
+    ],
+    "holdout": [
+      {
+        "id": "holdout_R2_llama1b",
+        "regime": "R4_Holdout",
+        "label": "LOCKED Llama-3.2-1B Base -> Instruct Q4_K_M",
+        "base": "holdout_llama1b/llama1b_base.gguf",
+        "target": "holdout_llama1b/llama1b_inst.gguf"
+      },
+      {
+        "id": "holdout_R3_llama1b_q6",
+        "regime": "R4_Holdout",
+        "label": "LOCKED Llama-3.2-1B Inst Q4_K_M -> Unsloth Q6_K",
+        "base": "holdout_llama1b/llama1b_inst.gguf",
+        "target": "holdout_llama1b/llama1b_inst_q6k.gguf"
+      }
+    ]
+  }
+}

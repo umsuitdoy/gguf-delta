@@ -1,0 +1,22 @@
+/target
+/Cargo.lock.bak
+**/*.rs.bk
+
+# Model weights, patches, and temporary artifacts
+*.gguf
+*.gdelta
+*.zst
+*.tmp
+*.log
+
+# Local offline caches & Python test artifacts
+.cargo-cache/
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

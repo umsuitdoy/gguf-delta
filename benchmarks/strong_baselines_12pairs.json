@@ -1,0 +1,1014 @@
+{
+  "zstd_bin": "C:\\msys64\\ucrt64\\bin\\zstd.EXE",
+  "pairs": [
+    {
+      "id": "05b_R3_awq_imat",
+      "suite": "dev_0.5b",
+      "regime": "R3_ReQuant",
+      "label": "0.5B AWQ-Std -> Imatrix Q4_K_M",
+      "base_bytes": 491400032,
+      "target_bytes": 397808192,
+      "gguf_delta_ratio_pct": 24.807,
+      "gguf_delta_patch_bytes": 98684231,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 246482359,
+        "ratio_pct": 61.9601,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 1.03
+      },
+      "n_tensors": 290,
+      "exact_tensors": 72,
+      "exact_bytes_pct": 0.03,
+      "same_len_tensors": 289,
+      "hdr_patch_bytes": 2193,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 283647374,
+        "ratio_pct": 71.3025
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 275844490,
+        "ratio_pct": 69.3411
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 374981485,
+        "ratio_pct": 94.2619
+      },
+      "elapsed_s": 3.75,
+      "base_kv": {
+        "general.name": "qwen2.5-0.5b-instruct",
+        "general.finetune": "qwen2.5-0.5b-instruct",
+        "general.size_label": "630M",
+        "general.file_type": 15
+      },
+      "target_kv": {
+        "general.name": "Qwen2.5 0.5B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "0.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Qwen2.5-0.5B-Instruct-GGUF/Qwen2.5-0.5B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "weight_drift": {
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.44283,
+          "cos": 0.898584
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.42762,
+          "cos": 0.993755
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q5_0->Q5_0",
+          "rel_l2": 0.52062,
+          "cos": 0.907693
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q5_0->Q5_0",
+          "rel_l2": 0.05785,
+          "cos": 0.998342
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.47263,
+          "cos": 0.994381
+        },
+        "token_embd.weight": {
+          "types": "Q5_0->Q8_0",
+          "rel_l2": 0.04379,
+          "cos": 0.999041
+        }
+      }
+    },
+    {
+      "id": "05b_R1_ablit",
+      "suite": "dev_0.5b",
+      "regime": "R1_FineTune",
+      "label": "0.5B Instruct -> Abliterated Q4_K_M",
+      "base_bytes": 397808192,
+      "target_bytes": 397808128,
+      "gguf_delta_ratio_pct": 9.5501,
+      "gguf_delta_patch_bytes": 37991206,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 245837420,
+        "ratio_pct": 61.798,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 0.83
+      },
+      "n_tensors": 290,
+      "exact_tensors": 126,
+      "exact_bytes_pct": 37.11,
+      "same_len_tensors": 258,
+      "hdr_patch_bytes": 2665,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 112620549,
+        "ratio_pct": 28.3103
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 105305469,
+        "ratio_pct": 26.4714
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 219549946,
+        "ratio_pct": 55.1899
+      },
+      "elapsed_s": 2.92,
+      "base_kv": {
+        "general.name": "Qwen2.5 0.5B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "0.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Qwen2.5-0.5B-Instruct-GGUF/Qwen2.5-0.5B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "target_kv": {
+        "general.name": "Source_Model",
+        "general.size_label": "494M",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct",
+        "general.file_type": 15
+      },
+      "weight_drift": {
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q5_0->Q5_0",
+          "rel_l2": 0.04677,
+          "cos": 0.998906
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q5_0->Q5_0",
+          "rel_l2": 0.04723,
+          "cos": 0.998887
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.01815,
+          "cos": 0.999836
+        },
+        "token_embd.weight": {
+          "types": "Q8_0->Q8_0",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        }
+      }
+    },
+    {
+      "id": "05b_R1_josie",
+      "suite": "dev_0.5b",
+      "regime": "R1_FineTune",
+      "label": "0.5B Instruct -> Josiefied SFT (untied)",
+      "base_bytes": 397808192,
+      "target_bytes": 491402624,
+      "gguf_delta_ratio_pct": 8.6891,
+      "gguf_delta_patch_bytes": 42698269,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 337932509,
+        "ratio_pct": 68.769,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 0.91
+      },
+      "n_tensors": 291,
+      "exact_tensors": 125,
+      "exact_bytes_pct": 0.16,
+      "same_len_tensors": 257,
+      "hdr_patch_bytes": 3372,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 342418487,
+        "ratio_pct": 69.6819
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 329199446,
+        "ratio_pct": 66.9918
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 449199617,
+        "ratio_pct": 91.4117
+      },
+      "elapsed_s": 3.67,
+      "base_kv": {
+        "general.name": "Qwen2.5 0.5B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "0.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Qwen2.5-0.5B-Instruct-GGUF/Qwen2.5-0.5B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "target_kv": {
+        "general.name": "Josiefied Qwen2.5 0.5B Instruct Abliterated v1",
+        "general.finetune": "Instruct-abliterated",
+        "general.basename": "Josiefied-Qwen2.5",
+        "general.size_label": "0.5B",
+        "general.file_type": 15,
+        "mradermacher.quantized_by": "mradermacher"
+      },
+      "weight_drift": {
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q5_0->Q5_0",
+          "rel_l2": 0.04677,
+          "cos": 0.998906
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q5_0->Q5_0",
+          "rel_l2": 0.07116,
+          "cos": 0.997468
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.03935,
+          "cos": 0.999226
+        },
+        "token_embd.weight": {
+          "types": "Q8_0->Q5_0",
+          "rel_l2": 0.04976,
+          "cos": 0.998762
+        }
+      }
+    },
+    {
+      "id": "05b_R2_base_inst",
+      "suite": "dev_0.5b",
+      "regime": "R2_BaseInst",
+      "label": "0.5B Base -> Instruct Q4_K_M",
+      "base_bytes": 397805440,
+      "target_bytes": 397808192,
+      "gguf_delta_ratio_pct": 40.4998,
+      "gguf_delta_patch_bytes": 161111382,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 383512631,
+        "ratio_pct": 96.4064,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 0.91
+      },
+      "n_tensors": 290,
+      "exact_tensors": 0,
+      "exact_bytes_pct": 0.0,
+      "same_len_tensors": 258,
+      "hdr_patch_bytes": 3460,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 259750236,
+        "ratio_pct": 65.2953
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 248664220,
+        "ratio_pct": 62.5086
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 379483434,
+        "ratio_pct": 95.3936
+      },
+      "elapsed_s": 6.63,
+      "base_kv": {
+        "general.name": "Qwen2.5 0.5B",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "0.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B",
+        "general.file_type": 15
+      },
+      "target_kv": {
+        "general.name": "Qwen2.5 0.5B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "0.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Qwen2.5-0.5B-Instruct-GGUF/Qwen2.5-0.5B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "weight_drift": {
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.02485,
+          "cos": 0.999845
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0074,
+          "cos": 0.999995
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q5_0->Q5_0",
+          "rel_l2": 0.09605,
+          "cos": 0.995423
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q5_0->Q5_0",
+          "rel_l2": 0.12197,
+          "cos": 0.992639
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.06466,
+          "cos": 0.998087
+        },
+        "token_embd.weight": {
+          "types": "Q8_0->Q8_0",
+          "rel_l2": 0.05439,
+          "cos": 0.99856
+        }
+      }
+    },
+    {
+      "id": "15b_R1_ablit",
+      "suite": "dev_1.5b",
+      "regime": "R1_FineTune",
+      "label": "1.5B Instruct -> Abliterated Q4_K_M",
+      "base_bytes": 986048768,
+      "target_bytes": 986049088,
+      "gguf_delta_ratio_pct": 11.1812,
+      "gguf_delta_patch_bytes": 110252536,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 773337956,
+        "ratio_pct": 78.4279,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 2.3
+      },
+      "n_tensors": 338,
+      "exact_tensors": 142,
+      "exact_bytes_pct": 19.59,
+      "same_len_tensors": 338,
+      "hdr_patch_bytes": 1017,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 299243777,
+        "ratio_pct": 30.3478
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 296721906,
+        "ratio_pct": 30.092
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 705551495,
+        "ratio_pct": 71.5534
+      },
+      "elapsed_s": 7.91,
+      "base_kv": {
+        "general.name": "Qwen2.5 1.5B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "1.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Qwen2.5-1.5B-Instruct-GGUF/Qwen2.5-1.5B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "target_kv": {
+        "general.name": "Qwen2.5 1.5B Instruct Abliterated",
+        "general.finetune": "Instruct-abliterated",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "1.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct",
+        "general.file_type": 15,
+        "mradermacher.quantized_by": "mradermacher"
+      },
+      "weight_drift": {
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.09089,
+          "cos": 0.995897
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.09995,
+          "cos": 0.995012
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.03355,
+          "cos": 0.999439
+        },
+        "token_embd.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        }
+      }
+    },
+    {
+      "id": "15b_R2_base_inst",
+      "suite": "dev_1.5b",
+      "regime": "R2_BaseInst",
+      "label": "1.5B Base -> Instruct Q4_K_M",
+      "base_bytes": 986048544,
+      "target_bytes": 986048768,
+      "gguf_delta_ratio_pct": 15.0055,
+      "gguf_delta_patch_bytes": 147961414,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 962633869,
+        "ratio_pct": 97.6254,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 2.61
+      },
+      "n_tensors": 338,
+      "exact_tensors": 0,
+      "exact_bytes_pct": 0.0,
+      "same_len_tensors": 338,
+      "hdr_patch_bytes": 1000,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 374568443,
+        "ratio_pct": 37.9868
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 367374877,
+        "ratio_pct": 37.2573
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 916357052,
+        "ratio_pct": 92.9322
+      },
+      "elapsed_s": 11.63,
+      "base_kv": {
+        "general.name": "Qwen2.5 1.5B",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "1.5B",
+        "general.file_type": 15,
+        "mradermacher.quantized_by": "mradermacher"
+      },
+      "target_kv": {
+        "general.name": "Qwen2.5 1.5B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "1.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Qwen2.5-1.5B-Instruct-GGUF/Qwen2.5-1.5B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "weight_drift": {
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.00034,
+          "cos": 1.0
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 8e-05,
+          "cos": 1.0
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.09249,
+          "cos": 0.995715
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.08288,
+          "cos": 0.99656
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.02578,
+          "cos": 0.999669
+        },
+        "token_embd.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.02576,
+          "cos": 0.999669
+        }
+      }
+    },
+    {
+      "id": "15b_R3_q4_to_q6",
+      "suite": "dev_1.5b",
+      "regime": "R3_CrossQuant",
+      "label": "1.5B Instruct Q4_K_M -> Q6_K",
+      "base_bytes": 986048768,
+      "target_bytes": 1272740096,
+      "gguf_delta_ratio_pct": 28.0995,
+      "gguf_delta_patch_bytes": 357634023,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 912674015,
+        "ratio_pct": 71.7094,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 2.49
+      },
+      "n_tensors": 338,
+      "exact_tensors": 170,
+      "exact_bytes_pct": 27.99,
+      "same_len_tensors": 170,
+      "hdr_patch_bytes": 2088,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 912235334,
+        "ratio_pct": 71.6749
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 888132140,
+        "ratio_pct": 69.7811
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 912235334,
+        "ratio_pct": 71.6749
+      },
+      "elapsed_s": 4.07,
+      "base_kv": {
+        "general.name": "Qwen2.5 1.5B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "1.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Qwen2.5-1.5B-Instruct-GGUF/Qwen2.5-1.5B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "target_kv": {
+        "general.name": "Qwen2.5 1.5B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Qwen2.5",
+        "general.size_label": "1.5B",
+        "general.base_model.0.repo_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B",
+        "general.file_type": 18,
+        "quantize.imatrix.file": "/models_out/Qwen2.5-1.5B-Instruct-GGUF/Qwen2.5-1.5B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "weight_drift": {
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q4_K->Q6_K",
+          "rel_l2": 0.08021,
+          "cos": 0.996796
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q4_K->Q6_K",
+          "rel_l2": 0.07744,
+          "cos": 0.997003
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "token_embd.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        }
+      }
+    },
+    {
+      "id": "R_neg_uncorr",
+      "suite": "neg_control",
+      "regime": "R_neg",
+      "label": "Synthetic Same-Shape Uncorrelated Weights",
+      "base_bytes": 14713088,
+      "target_bytes": 14713088,
+      "gguf_delta_ratio_pct": 98.8428,
+      "gguf_delta_patch_bytes": 14542827,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 14713440,
+        "ratio_pct": 100.0024,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 0.07
+      },
+      "n_tensors": 3,
+      "exact_tensors": 0,
+      "exact_bytes_pct": 0.0,
+      "same_len_tensors": 3,
+      "hdr_patch_bytes": 22,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 14713319,
+        "ratio_pct": 100.0016
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 14553937,
+        "ratio_pct": 98.9183
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 14713319,
+        "ratio_pct": 100.0016
+      },
+      "elapsed_s": 0.26,
+      "base_kv": {},
+      "target_kv": {},
+      "weight_drift": {
+        "blk.0.attn_q.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 1.16208,
+          "cos": 0.360808
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 1.43676,
+          "cos": 0.000229
+        },
+        "token_embd.weight": {
+          "types": "Q8_0->Q8_0",
+          "rel_l2": 1.42079,
+          "cos": 0.00167
+        }
+      }
+    },
+    {
+      "id": "holdout_R2_llama1b",
+      "suite": "holdout",
+      "regime": "R4_Holdout",
+      "label": "LOCKED Llama-3.2-1B Base -> Instruct Q4_K_M",
+      "base_bytes": 807690688,
+      "target_bytes": 807694464,
+      "gguf_delta_ratio_pct": 48.404,
+      "gguf_delta_patch_bytes": 390956588,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 789205154,
+        "ratio_pct": 97.7109,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 2.11
+      },
+      "n_tensors": 147,
+      "exact_tensors": 1,
+      "exact_bytes_pct": 0.0,
+      "same_len_tensors": 147,
+      "hdr_patch_bytes": 2931,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 579234838,
+        "ratio_pct": 71.7146
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 557141729,
+        "ratio_pct": 68.9793
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 788176099,
+        "ratio_pct": 97.5834
+      },
+      "elapsed_s": 11.42,
+      "base_kv": {
+        "general.name": "Llama 3.2 1B",
+        "general.basename": "Llama-3.2",
+        "general.size_label": "1B",
+        "general.file_type": 15,
+        "mradermacher.quantized_by": "mradermacher"
+      },
+      "target_kv": {
+        "general.name": "Llama 3.2 1B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Llama-3.2",
+        "general.size_label": "1B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Llama-3.2-1B-Instruct-GGUF/Llama-3.2-1B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "weight_drift": {
+        "rope_freqs.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.03379,
+          "cos": 0.999518
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.02991,
+          "cos": 0.999952
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.14432,
+          "cos": 0.989593
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.20173,
+          "cos": 0.979492
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.14002,
+          "cos": 0.990163
+        },
+        "token_embd.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.11919,
+          "cos": 0.992921
+        }
+      }
+    },
+    {
+      "id": "holdout_R3_llama1b_q6",
+      "suite": "holdout",
+      "regime": "R4_Holdout",
+      "label": "LOCKED Llama-3.2-1B Inst Q4_K_M -> Unsloth Q6_K",
+      "base_bytes": 807694464,
+      "target_bytes": 1021800480,
+      "gguf_delta_ratio_pct": 26.2807,
+      "gguf_delta_patch_bytes": 268536273,
+      "base_zstd_patch_whole": {
+        "patch_bytes": 779079244,
+        "ratio_pct": 76.2457,
+        "wlog": 30,
+        "window_covers_base": true,
+        "sec": 1.99
+      },
+      "n_tensors": 147,
+      "exact_tensors": 34,
+      "exact_bytes_pct": 0.03,
+      "same_len_tensors": 51,
+      "hdr_patch_bytes": 2783,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 693764062,
+        "ratio_pct": 67.8962
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 675666339,
+        "ratio_pct": 66.1251
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 765600982,
+        "ratio_pct": 74.9267
+      },
+      "elapsed_s": 7.05,
+      "base_kv": {
+        "general.name": "Llama 3.2 1B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Llama-3.2",
+        "general.size_label": "1B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Llama-3.2-1B-Instruct-GGUF/Llama-3.2-1B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "target_kv": {
+        "general.name": "Llama-3.2-1B-Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Llama-3.2-1B-Instruct",
+        "general.quantized_by": "Unsloth",
+        "general.size_label": "1B",
+        "general.file_type": 18,
+        "quantize.imatrix.file": "Llama-3.2-1B-Instruct-GGUF/imatrix_unsloth.dat",
+        "quantize.imatrix.dataset": "unsloth_calibration_Llama-3.2-1B-Instruct.txt"
+      },
+      "weight_drift": {
+        "rope_freqs.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q4_K->Q6_K",
+          "rel_l2": 0.0789,
+          "cos": 0.996886
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q4_K->Q6_K",
+          "rel_l2": 0.07816,
+          "cos": 0.996947
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.01046,
+          "cos": 0.999945
+        },
+        "token_embd.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.00025,
+          "cos": 1.0
+        }
+      }
+    },
+    {
+      "id": "8b_R1_llama31_ablit",
+      "suite": "scale_8b",
+      "regime": "Scale_8B",
+      "label": "Llama-3.1-8B-Instruct Q4_K_M -> Abliterated Q4_K_M",
+      "base_bytes": 4920739232,
+      "target_bytes": 4920734720,
+      "gguf_delta_ratio_pct": 48.5503,
+      "gguf_delta_patch_bytes": 2389032170,
+      "base_zstd_patch_whole": {
+        "patch_bytes": null,
+        "ratio_pct": null,
+        "wlog": 31,
+        "window_covers_base": false,
+        "sec": 0.01,
+        "error_rc": 42,
+        "error_msg": "zstd: error 42 : Can't handle files larger than 2 GB"
+      },
+      "n_tensors": 292,
+      "exact_tensors": 0,
+      "exact_bytes_pct": 0.0,
+      "same_len_tensors": 292,
+      "hdr_patch_bytes": 1812,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 3505723893,
+        "ratio_pct": 71.2439
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 3354750929,
+        "ratio_pct": 68.1758
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 4833571127,
+        "ratio_pct": 98.2286
+      },
+      "elapsed_s": 61.5,
+      "base_kv": {
+        "general.name": "Meta Llama 3.1 8B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Meta-Llama-3.1",
+        "general.size_label": "8B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Meta-Llama-3.1-8B-Instruct-GGUF/Meta-Llama-3.1-8B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "target_kv": {
+        "general.name": "Meta Llama 3.1 8B Instruct Abliterated",
+        "general.finetune": "Instruct-abliterated",
+        "general.basename": "Meta-Llama-3.1",
+        "general.size_label": "8B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF/Meta-Llama-3.1-8B-Instruct-abliterated.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "weight_drift": {
+        "rope_freqs.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.54756,
+          "cos": 0.844601
+        },
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.1014,
+          "cos": 0.998941
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.11385,
+          "cos": 0.999964
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.22427,
+          "cos": 0.974558
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.28081,
+          "cos": 0.962604
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.19916,
+          "cos": 0.98503
+        },
+        "token_embd.weight": {
+          "types": "Q4_K->Q4_K",
+          "rel_l2": 0.24126,
+          "cos": 0.979615
+        }
+      }
+    },
+    {
+      "id": "8b_R3_llama31_q4_to_q6",
+      "suite": "scale_8b",
+      "regime": "Scale_8B",
+      "label": "Llama-3.1-8B-Instruct Q4_K_M -> Q6_K",
+      "base_bytes": 4920739232,
+      "target_bytes": 6596011424,
+      "gguf_delta_ratio_pct": 31.1956,
+      "gguf_delta_patch_bytes": 2057665852,
+      "base_zstd_patch_whole": {
+        "patch_bytes": null,
+        "ratio_pct": null,
+        "wlog": 31,
+        "window_covers_base": false,
+        "sec": 0.01,
+        "error_rc": 42,
+        "error_msg": "zstd: error 42 : Can't handle files larger than 2 GB"
+      },
+      "n_tensors": 292,
+      "exact_tensors": 99,
+      "exact_bytes_pct": 19.09,
+      "same_len_tensors": 99,
+      "hdr_patch_bytes": 3249,
+      "base_bitx_zipnn_xor": {
+        "patch_bytes": 5328702939,
+        "ratio_pct": 80.7867
+      },
+      "base_ggml_block_xor": {
+        "patch_bytes": 5183605601,
+        "ratio_pct": 78.587
+      },
+      "base_zstd_tensor_patch": {
+        "patch_bytes": 5328648388,
+        "ratio_pct": 80.7859
+      },
+      "elapsed_s": 24.32,
+      "base_kv": {
+        "general.name": "Meta Llama 3.1 8B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Meta-Llama-3.1",
+        "general.size_label": "8B",
+        "general.file_type": 15,
+        "quantize.imatrix.file": "/models_out/Meta-Llama-3.1-8B-Instruct-GGUF/Meta-Llama-3.1-8B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "target_kv": {
+        "general.name": "Meta Llama 3.1 8B Instruct",
+        "general.finetune": "Instruct",
+        "general.basename": "Meta-Llama-3.1",
+        "general.size_label": "8B",
+        "general.file_type": 18,
+        "quantize.imatrix.file": "/models_out/Meta-Llama-3.1-8B-Instruct-GGUF/Meta-Llama-3.1-8B-Instruct.imatrix",
+        "quantize.imatrix.dataset": "/training_dir/calibration_datav3.txt"
+      },
+      "weight_drift": {
+        "rope_freqs.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.ffn_norm.weight": {
+          "types": "F32->F32",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "blk.0.attn_q.weight": {
+          "types": "Q4_K->Q6_K",
+          "rel_l2": 0.09521,
+          "cos": 0.995472
+        },
+        "blk.0.attn_output.weight": {
+          "types": "Q4_K->Q6_K",
+          "rel_l2": 0.07712,
+          "cos": 0.997028
+        },
+        "blk.0.ffn_down.weight": {
+          "types": "Q6_K->Q6_K",
+          "rel_l2": 0.0,
+          "cos": 1.0
+        },
+        "token_embd.weight": {
+          "types": "Q4_K->Q6_K",
+          "rel_l2": 0.08192,
+          "cos": 0.996644
+        }
+      }
+    }
+  ]
+}
