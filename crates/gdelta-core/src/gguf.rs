@@ -21,7 +21,7 @@ fn check(ok: bool) -> Result<()> {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Tensor {
+pub struct Tensor {
     // Python matches names as arbitrary byte strings, including non-UTF-8.
     pub name: Vec<u8>,
     pub dims: [u64; 4], // Unused dimensions are zero, never one.
@@ -38,7 +38,7 @@ struct KvSpan {
 }
 
 #[derive(Default)]
-pub(crate) struct GgufIndex {
+pub struct GgufIndex {
     pub data_start: u64,
     pub tensors: Vec<Tensor>, // Supported tensors in physical order
     kv: Vec<KvSpan>,
@@ -272,7 +272,7 @@ fn parse(file: &File, size: u64) -> Result<GgufIndex> {
     })
 }
 
-pub(crate) fn gguf_index(file: &File, size: u64) -> Result<GgufIndex> {
+pub fn gguf_index(file: &File, size: u64) -> Result<GgufIndex> {
     match parse(file, size) {
         Err(GdeltaError::Format(_)) => Ok(GgufIndex::default()),
         other => other,
@@ -399,14 +399,16 @@ impl Sample {
 }
 
 /// A sample is only a hint. The encoder must compare the full bytes before
-/// emitting COPY, and compare the complete alias cost against standalone.
+/// emitting COPY, and compare the complete alias cost against same-name or
+/// standalone encoding.
 pub(crate) fn alias_pick<'a>(
     base: &'a GgufIndex,
     tensor: &Tensor,
     bread: &File,
     tread: &File,
 ) -> Result<Option<&'a Tensor>> {
-    if base.find(&tensor.name).is_some() {
+    let same_shape_prior = base.find(&tensor.name).filter(|b| b.dims == tensor.dims);
+    if same_shape_prior.is_some_and(|b| b.ty == tensor.ty) {
         return Ok(None);
     }
     let shape = tensor.dims;
@@ -445,7 +447,10 @@ pub(crate) fn alias_pick<'a>(
     let mut seen = [0; 34];
     let mut used = 0;
     for prior in hints {
-        if prior.dims != shape || seen[..used].contains(&prior.offset) {
+        if prior.dims != shape
+            || same_shape_prior.is_some_and(|e| e.offset == prior.offset)
+            || seen[..used].contains(&prior.offset)
+        {
             continue;
         }
         seen[used] = prior.offset;
@@ -457,7 +462,7 @@ pub(crate) fn alias_pick<'a>(
         if prior.ty == tensor.ty && sample.raw[..sample.bytes] == data.raw[..data.bytes] {
             return Ok(Some(prior));
         }
-        if semantic.is_some_and(|s| s.offset == prior.offset) {
+        if same_shape_prior.is_none() && semantic.is_some_and(|s| s.offset == prior.offset) {
             best = Some(prior);
         }
         if centered && sample.center(prior.ty)? {
@@ -717,5 +722,71 @@ mod tests {
                 assert_eq!(hit.unwrap().ty, bt);
             }
         }
+    }
+
+    #[test]
+    fn alias_pick_handles_mismatched_type_and_dims() {
+        let q_bytes = |ty: u8, codes: &[u8]| {
+            let info = type_info(ty).unwrap();
+            let blocks = codes.len() / info.block;
+            let mut h = vec![0u8; info.hs];
+            let p = if ty == 14 { 16 } else { 0 };
+            h[p..p + 2].copy_from_slice(&0x3c00u16.to_le_bytes());
+            let mut out = vec![0u8; blocks * info.stride];
+            crate::quant::join(ty, &h.repeat(blocks), codes, &mut out).unwrap();
+            out
+        };
+        type TensorSpec<'a> = (&'a [u8], &'a [u64], u8, Vec<u8>);
+        let pack_gguf = |items: &[TensorSpec<'_>]| {
+            let mut buf = header(3, items.len() as u64, 0);
+            let mut off = 0u64;
+            let mut body = Vec::new();
+            for (name, dims, ty, raw) in items {
+                tensor(&mut buf, name, dims, u32::from(*ty), off);
+                body.extend_from_slice(raw);
+                let pad = body.len().next_multiple_of(32) - body.len();
+                body.resize(body.len() + pad, 0);
+                off = body.len() as u64;
+            }
+            buf.resize(buf.len().next_multiple_of(32), 0);
+            buf.extend_from_slice(&body);
+            fixture(&buf)
+        };
+        let n = 1024usize;
+        let q4: Vec<u8> = (0..n).map(|i| (i % 15) as u8).collect();
+        let q8_exact: Vec<u8> = (0..n).map(|i| (120 + (i % 15)) as u8).collect();
+        // Orthogonal-ish sequence for uncorrelated untied output.weight check.
+        let q8_uncorr: Vec<u8> = (0..n)
+            .map(|i| {
+                let s = ((i * 2654435761) >> 24) & 31;
+                (112 + s) as u8
+            })
+            .collect();
+
+        // 1) Same-name mismatched-type (Q4_0 vs Q8_0) + byte-identical output.weight (Q8_0) -> picks output.weight.
+        let (mut base, bi) = pack_gguf(&[
+            (b"token_embd.weight", &[256, 4], 2, q_bytes(2, &q4)),
+            (b"output.weight", &[256, 4], 8, q_bytes(8, &q8_exact)),
+        ]);
+        let (mut target, ti) =
+            pack_gguf(&[(b"token_embd.weight", &[256, 4], 8, q_bytes(8, &q8_exact))]);
+        let hit = alias_pick(&bi, &ti.tensors[0], base.file_mut(), target.file_mut()).unwrap();
+        assert_eq!(hit.unwrap().name, b"output.weight");
+
+        // 2) Same-name mismatched-type + uncorrelated semantic output.weight -> returns None.
+        let (mut base2, bi2) = pack_gguf(&[
+            (b"token_embd.weight", &[256, 4], 2, q_bytes(2, &q4)),
+            (b"output.weight", &[256, 4], 8, q_bytes(8, &q8_uncorr)),
+        ]);
+        let hit2 = alias_pick(&bi2, &ti.tensors[0], base2.file_mut(), target.file_mut()).unwrap();
+        assert!(hit2.is_none());
+
+        // 3) Same-name mismatched-dims -> alias search still finds same-shape match.
+        let (mut base3, bi3) = pack_gguf(&[
+            (b"token_embd.weight", &[512, 2], 8, q_bytes(8, &q8_uncorr)),
+            (b"output.weight", &[256, 4], 8, q_bytes(8, &q8_exact)),
+        ]);
+        let hit3 = alias_pick(&bi3, &ti.tensors[0], base3.file_mut(), target.file_mut()).unwrap();
+        assert_eq!(hit3.unwrap().name, b"output.weight");
     }
 }

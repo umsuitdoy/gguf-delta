@@ -1,10 +1,12 @@
-# Benchmarks & Verification Report (`gguf-delta` v0.3.0 / `GDL2 v2`)
+# Benchmarks & Verification Report (`gguf-delta` v0.3.1 / `GDL2 v2`)
 
-This document consolidates the full empirical evaluation of `gguf-delta` (`v0.3.0`, frozen wire format [GDL2 v2](WIRE_FORMAT.md)) across 12 GGUF pairs (`14.7 MB` to `6.60 GB`), including strong baselines, two-way entropy ablations, controlled memory scaling, BF16 provenance verification, and the 83-run orthogonal feature ablation matrix.
+This document consolidates the full empirical evaluation of `gguf-delta` (`v0.3.1`, frozen wire format [GDL2 v2](WIRE_FORMAT.md)) across 12 GGUF pairs (`14.7 MB` to `6.60 GB`), including strong baselines, two-way entropy ablations, controlled memory scaling, BF16 provenance verification, and the 83-run orthogonal feature ablation matrix.
 
 - **Test Environment:** Windows 11 x64, 20 logical CPUs, Rust `1.99.0` (`x86_64-pc-windows-msvc`, MSVC Build Tools `14.52`), bundled Zstandard `1.5.7` (`zstd-sys =2.1.3`), standalone `zstd.exe` `1.5.7` (MSYS2 UCRT64), Python `3.14.7`, NumPy `2.5.4`.
-- **Audited Release Binary:** `gguf-delta.exe` (`1,148,928` B; SHA-256 `8bcf69159636deedf8d62699635a43ee447895c4574bbbeafb856bd123b3ebda`; zero third-party DLL dependencies verified via `dumpbin /dependents`).
-- **Raw Measurement Logs:** [benchmarks/README.md](../benchmarks/README.md) indexes all unmodified JSON logs committed under [benchmarks/](../benchmarks/).
+- **Audited Release Binaries:**
+  - **`v0.3.1` (Current Release, cross-name alias fix):** `gguf-delta.exe` (`1,151,488` B; SHA-256 `c25e333309601f7caa451a98490e1f97beeab8884e262e50c8e56c88bc58319d`; [benchmarks/v0_3_1_alias_update.json](../benchmarks/v0_3_1_alias_update.json)). Verified `0`-byte identical to `v0.3.0` on `11/12` pairs (empirically on all 9 other smaller pairs + `8b_R3_llama31_q4_to_q6`, and structurally `0` mismatched-type tensors on `8b_R1_llama31_ablit`) while reducing `05b_R3_awq_imat` from `98.68 MB` (`24.81%`) to `45.49 MB` (`11.44%`).
+  - **`v0.3.0` (Phase 3 Baseline Audit, Round-2 exact parity):** `gguf-delta.exe` (`1,148,928` B; SHA-256 `8bcf69159636deedf8d62699635a43ee447895c4574bbbeafb856bd123b3ebda`; zero third-party DLL dependencies verified via `dumpbin /dependents`). All 10 original Phase 3 JSON logs remain committed byte-for-byte unmodified to preserve the SHA-256 provenance chain in `pilot_results.json`.
+- **Raw Measurement Logs & Reproducible Baselines:** [benchmarks/README.md](../benchmarks/README.md) indexes all committed JSON logs under [benchmarks/](../benchmarks/). All comparative baselines can be reproduced locally via [tools/bench_baselines.py](../tools/bench_baselines.py) and `cargo run --release --locked --example baseline_bench` ([crates/gdelta-core/examples/baseline_bench.rs](../crates/gdelta-core/examples/baseline_bench.rs)).
 
 ---
 
@@ -21,7 +23,7 @@ This document consolidates the full empirical evaluation of `gguf-delta` (`v0.3.
 2. **Round-trip lossless reconstruction integrity:** Every `gguf-delta` patch is decoded or verified by the unmodified release binary (`verify` / `apply`), with external Python `hashlib.sha256` confirming `SHA-256(apply(base, diff(base, target))) == SHA-256(target)`.
 
 ### 1.3 Baseline Definitions & Scope Disclosures
-All baseline byte counts below are **size accounting estimates** without independent standalone decoders, except `base_zstd(-9)` and `base_zstd_patch` (which invoke `zstd.exe`) and `gguf-delta` (which produces independently decoded and SHA-256-verified patches):
+All baseline byte counts below are **size accounting estimates** without independent standalone decoders, except `base_zstd(-9)` and `base_zstd_patch` (which invoke `zstd.exe`) and `gguf-delta` (which produces independently decoded and SHA-256-verified patches). All local baselines below are reproducible from this repository using [tools/bench_baselines.py](../tools/bench_baselines.py) and [crates/gdelta-core/examples/baseline_bench.rs](../crates/gdelta-core/examples/baseline_bench.rs):
 
 - **`base_zstd(-9)` (Standalone):** `zstd -9 -T0` on the target file alone.
 - **`base_xet_cdc` (Local Simulation of Hugging Face Xet):** Streaming Content-Defined Chunking (`8–128 KB`, `~64 KB` average), BLAKE2b-128 chunk deduplication against `base`, per-chunk `min(zstd-1(chunk), zstd-1(BG4(chunk)))` on novel chunks, and `24 B/chunk` reference metadata. Not a live `hf-xet` execution; `zstd-1` is mildly favorable to Xet relative to production Xet's `LZ4`.
@@ -90,11 +92,11 @@ Independent layer-8 BF16 projection verification (`mlabonne@main`):
 
 ## 4. Master 12-Pair Compression Table
 
-All `gguf-delta` patches passed unmodified Rust verification (`100%` SHA-256 bit-exact reconstruction) and matched the Round 2 Python reference `cand_r2.py` to `0.00%` across all 10 smaller pairs ([benchmarks/strong_baselines_12pairs.json](../benchmarks/strong_baselines_12pairs.json), [benchmarks/phase3_rust_10pairs.json](../benchmarks/phase3_rust_10pairs.json), [benchmarks/phase3_rust_8b.json](../benchmarks/phase3_rust_8b.json), [benchmarks/pilot_results.json](../benchmarks/pilot_results.json)).
+All `gguf-delta` patches passed unmodified Rust verification (`100%` SHA-256 bit-exact reconstruction). In `v0.3.1`, `gguf-delta` matches `v0.3.0` and the Round 2 Python reference `cand_r2.py` to `0` bytes (`0.00%`) across `11/12` pairs and intentionally improves `05b_R3_awq_imat` (`98.68 MB` → `45.49 MB`) by allowing cross-name alias competition when a same-name tensor differs in quantization type ([benchmarks/v0_3_1_alias_update.json](../benchmarks/v0_3_1_alias_update.json), [benchmarks/strong_baselines_12pairs.json](../benchmarks/strong_baselines_12pairs.json), [benchmarks/phase3_rust_10pairs.json](../benchmarks/phase3_rust_10pairs.json), [benchmarks/phase3_rust_8b.json](../benchmarks/phase3_rust_8b.json), [benchmarks/pilot_results.json](../benchmarks/pilot_results.json)).
 
-| Pair ID | Empirical Regime | Target Size | `base_zstd(-9)` (Standalone) | `base_xet_cdc` (Local Sim.) | `base_zstd_patch` (Whole File) | `base_zstd_tensor_patch` | `base_bitx_zipnn_xor` (Alg.) | `base_ggml_block_xor` (Alg.) | **`gguf-delta` (Rust `GDL2 v2`)** | vs. Strongest Measured Baseline | vs. `base_xet_cdc` |
+| Pair ID | Empirical Regime | Target Size | `base_zstd(-9)` (Standalone) | `base_xet_cdc` (Local Sim.) | `base_zstd_patch` (Whole File) | `base_zstd_tensor_patch` | `base_bitx_zipnn_xor` (Alg.) | `base_ggml_block_xor` (Alg.) | **`gguf-delta` (`v0.3.1` `GDL2 v2`)** | vs. Strongest Measured Baseline | vs. `base_xet_cdc` |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `05b_R3_awq_imat` | Re-quant (untied→tied) | 397.8 MB | 96.76% | 62.54% | 61.96% | 94.26% | 71.30% | 69.34%† | **24.81%** (`98.68 MB`) | `2.50×` *(zstd-patch; `1.43×` if BlkXOR cross-aliases†)* | `2.52×` |
+| `05b_R3_awq_imat` | Re-quant (untied→tied, *sym. alias*)† | 397.8 MB | 96.76% | 62.54% | 61.96% | 94.26% | 36.88%† | **35.51%†** *(33.48% Z19)* | **11.44%** (`45.49 MB`) | **`3.11×`** *(BlkXOR Z3; `2.93×` Z19; `2.86×` rANS)* | `5.47×` |
 | `05b_R1_ablit` | Surgical abliteration | 397.8 MB | 96.76% | 62.53% | 61.80% | 55.19% | 28.31% | 26.47% | **9.55%** (`37.99 MB`) | `2.77×` *(BlkXOR Z3; `2.54×` Z19; `2.42×` rANS)* | `6.55×` |
 | `05b_R1_josie` | SFT + untied head *(sym. alias)* | 491.4 MB | 97.05% | 69.45% | 68.77% | 91.41% | 41.81%* | **39.61%*** *(37.70% Z19)* | **8.69%** (`42.70 MB`) | **`4.34×`** *(BlkXOR Z19; `4.56×` Z3; `4.26×` rANS)* | `7.99×` |
 | `05b_R2_base_inst` | Base → Instruct | 397.8 MB | 96.76% | 97.06% | 96.41% | 95.39% | 65.30% | 62.51% | **40.50%** (`161.11 MB`) | `1.54×` *(BlkXOR Z3)* | `2.40×` |
@@ -108,7 +110,7 @@ All `gguf-delta` patches passed unmodified Rust verification (`100%` SHA-256 bit
 | `8b_R3_llama31_q4_to_q6` | Scale 8B (`Q4→Q6`) | 6.596 GB | 99.86% (`6.587G`) | 80.95% (`5.339G`) | *ERR 42 (>2 GiB)* | 80.79% (`5.329G`) | 80.79% (`5.329G`) | 78.59% (`5.184G`) | **31.20%** (`2.058 GB`) | **`2.52×`** *(BlkXOR Z3; `2.51×` rANS, -3.117 GB)* | `2.59×` *(-3.282 GB)* |
 
 *\*`05b_R1_josie` uses symmetric cross-name aliasing (`target.output.weight` == `base.token_embd.weight`, `Q8_0`, `144,643,072 B`): `205,475,413 B` BitX Z3; `194,633,019 B` BlkXOR Z3 (`4.56×`); `185,269,105 B` BlkXOR Z19 (`4.34×`). With alias off on both sides, BlkXOR Z3 is `329,199,446 B` vs. Rust `--no-alias` `179,736,809 B` (`1.83×`, saving `149.46 MB`).*  
-*†`05b_R3_awq_imat` uses symmetric name-first matching (`base.output.weight` `Q8_0` == `target.token_embd.weight`, but `gguf-delta` does not cross-alias because `base.token_embd.weight` `Q5_0` already exists; verified `alias_on == alias_off = 98,684,231 B`). If cross-name copy search is enabled only on `BlkXOR`, its size drops to `141,278,063 B` (`1.43×` vs. default `gguf-delta`, `0.99×` vs. pure Zstd-3 `gguf-delta`).*
+*†`05b_R3_awq_imat` uses symmetric cross-name aliasing (`base.output.weight` `Q8_0` == `target.token_embd.weight`, `144,643,072 B`) on both sides in `v0.3.1`: `146,704,300 B` BitX Z3 (`36.88%`); `141,278,063 B` BlkXOR Z3 (`35.51%`, `3.11×`); `133,205,855 B` BlkXOR Z19 (`33.48%`, `2.93×`); `129,964,921 B` BlkXOR per-plane rANS (`32.67%`, `2.86×`); `127,534,957 B` Shannon LB (`32.06%`, `2.80×`) vs. `gguf-delta v0.3.1` `45,493,573 B` (`11.44%`). With alias disabled on both sides (matching `v0.3.0` / `--no-alias` name-first policy), `gguf-delta` is `98,684,231 B` (`24.81%`) vs. `275,844,490 B` BlkXOR Z3 (`69.34%`, `2.80×`) and `246,482,359 B` whole-file `zstd-patch` (`61.96%`, `2.50×`).*
 
 ---
 
@@ -131,7 +133,7 @@ To isolate how much of `gguf-delta`'s gain comes from its **contextual rANS back
 | **`8b_R1_llama31_ablit`** | **`2.389 GB`** | **`3.000 GB`** | **`2.994 GB`** | `3.355 GB` | `3.392 GB` | — | `3.234 GB` | `3.216 GB` | **`1.12×`** | **`1.13×`** | **`1.35×`** | **`1.35×`** |
 | **`8b_R3_llama31_q4_to_q6`** | **`2.058 GB`** | **`2.586 GB`** | **`2.508 GB`** | `5.184 GB` | `5.182 GB` | — | `5.175 GB` | `5.158 GB` | **`2.00×`** | **`2.07×`** | **`2.51×`** | **`2.51×`** |
 
-*\*Full 7-layout Zstd-19 on `05b_R1_josie` (`pilot_results.json`) is `185,269,105 B` (`4.34×`); top-2-layout Zstd-19 (`entropy_ablation_small.json`) is `185,299,541 B` (`4.34×`).*
+*\*Full 7-layout Zstd-19 on `05b_R1_josie` (`pilot_results.json`) is `185,269,105 B` (`4.34×`); top-2-layout Zstd-19 (`entropy_ablation_small.json`) is `185,299,541 B` (`4.34×`). Table 5.1 preserves the unmodified `v0.3.0` (`name-first`) entropy ablation for `05b_R3_awq_imat`; in `v0.3.1` with symmetric cross-name aliasing enabled on both sides (`v0_3_1_alias_update.json` + `entropy_ablation_small.json` `alias_on`), `gguf-delta` default drops to `45.49 MB` vs. `141.28 MB` `BlkXOR Z3` (**`3.11×`**), `133.21 MB` `BlkXOR Z19` (**`2.93×`**), `129.96 MB` `BlkXOR Per-Plane rANS` (**`2.86×`**), and `127.53 MB` `BlkXOR Shannon LB` (**`2.80×`**).*
 
 ### 5.2 Header-rANS vs. Contextual Rank-rANS Decomposition on 8B (`Zstd-5`)
 
@@ -151,7 +153,7 @@ Memory is OS `PeakWorkingSetSize` (`WS`) and `PeakPagefileUsage` (`Commit`) meas
 | Pair ID | Target Size | `diff -j1` WS | `diff -j8` (MB/s / WS / Commit) | `diff -j16` (MB/s / WS) | `apply -j1` (MB/s / WS) | `apply -j8` (MB/s / WS) | `apply -j16` (MB/s / WS / Commit) | `verify -j16` (MB/s / WS) | Determinism |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `R_neg_uncorr` | 14.7 MB | — | `45.5` / `315.9M` / `389.0M` | — | — | `157.8` / `45.7M` | `241.2` / `65.5M` / `246.2M` | `289.6` / `65.1M` | Verified |
-| `05b_R3_awq_imat` | 397.8 MB | — | `30.7` / `303.1M` / `402.3M` | — | — | `167.8` / `36.8M` | `221.4` / `62.5M` / `246.2M` | `251.3` / `61.6M` | Verified |
+| `05b_R3_awq_imat` *(v0.3.1)* | 397.8 MB | `55.9M` | `29.3` / `183.3M` / `381.1M` | `29.3` / `188.5M` | `57.5` / `12.5M` | `160.0` / `34.6M` | `210.9` / `58.7M` / `246.2M` | `259.0` / `57.6M` | `j1 == j8 == j16 == strict` |
 | `05b_R1_ablit` | 397.8 MB | `55.0M` | `53.8` / `182.6M` / `383.5M` | — | `68.3` / `12.7M` | `215.6` / `35.3M` | `277.1` / `59.1M` / `246.2M` | `322.0` / `58.9M` | `j1 == j8 == strict` |
 | `05b_R1_josie` | 491.4 MB | — | `54.0` / `296.2M` / `398.5M` | — | — | `211.1` / `37.8M` | `285.4` / `64.5M` / `246.2M` | `321.9` / `63.6M` | Verified |
 | `05b_R2_base_inst` | 397.8 MB | — | `46.0` / `333.1M` / `412.0M` | — | — | `204.2` / `41.0M` | `270.3` / `71.1M` / `246.2M` | `312.1` / `69.9M` | Verified |
@@ -200,5 +202,5 @@ Measured during Round 2 freeze validation on the identical `GDL2 v2` codec ([ben
 ## 8. Conformance, Cross-Implementation Interop & Static Checks
 
 - **Build & Static Analysis:** `cargo fmt --all -- --check`, `cargo build --offline --locked --workspace --release`, and `cargo clippy --offline --locked --workspace --all-targets -- -D warnings` pass with zero warnings.
-- **Test Suites:** `26/26` unit tests, `15/15` §9 wire conformance tests, `tests/test_interop.py`, and `tests/test_decoder_modes.py` (`1,386` forced `(bt, t, hm)` tuples across all 64 quantization type pairs, all 11 CLI ablation flags, and `j1 == j4 == j8` determinism) pass 100%.
+- **Test Suites:** `27/27` unit tests, `16/16` §9 wire conformance & alias-competition tests, `tests/test_interop.py`, and `tests/test_decoder_modes.py` (`1,386` forced `(bt, t, hm)` tuples across all 64 quantization type pairs, all 11 CLI ablation flags, and `j1 == j4 == j8` determinism) pass 100%.
 - **Real-Model Bidirectional Interop:** Rust-encoded `15b_R1_ablit` and `holdout_R3_llama1b_q6` decoded bit-exactly via the Python Round 2 reference; Python-encoded `05b_R1_josie` decoded bit-exactly via `gguf-delta apply -j 8`.

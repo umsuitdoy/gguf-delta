@@ -1,8 +1,10 @@
 [package]
 name = "gdelta-core"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
+authors = ["umsuitdoy"]
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/umsuitdoy/gguf-delta"
 description = "Bit-exact, quantization-aware delta compression library for GGUF files (GDL2 v2)"
 readme = "../../README.md"
 keywords = ["gguf", "delta-compression", "llm", "quantization", "zstd"]

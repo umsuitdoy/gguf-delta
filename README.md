@@ -8,7 +8,7 @@ Given a base GGUF file and a related target GGUF file (fine-tune, abliteration, 
 
 ## Motivation
 
-Fine-tuned, abliterated, and re-quantized GGUF variants share strong weight-space correlation with their base checkpoint, yet generic byte-level deduplication and XOR coders degrade sharply on quantized tensors:
+Fine-tuned, abliterated, and re-quantized GGUF variants share strong weight-space correlation with their base checkpoint, yet generic byte-level deduplication degrades sharply on quantized tensors—and even layout-aware XOR coders degrade sharply under cross-quantization and full-rank drift while still leaving `2.4×–4.3×` headroom on surgical edits and fine-tunes:
 
 - **Scale/minimum drift invalidates chunks:** Small weight perturbations shift GGML per-block `f16` scales (`d`, `dmin`) and 6-bit/8-bit subscales, changing packed code nibbles across entire blocks so content-defined chunking (CDC) drops toward `0%` hit rates.
 - **Cross-quantization breaks raw XOR:** Moving from `Q4_K_M` (`144 B` / `256` weights) to `Q6_K` (`210 B` / `256` weights) changes both block stride and bit layout, leaving byte-level XOR and binary patch tools unable to align weights across formats.
@@ -47,7 +47,9 @@ Key design properties:
 
 ## Build & Installation
 
-Requires a Rust 2021 toolchain (tested with `rustc 1.99.0` on Windows MSVC and stable Rust on Linux/macOS).
+Prebuilt release binaries for Linux (`x86_64`), Windows (`x86_64`), and macOS (`arm64`)—along with `SHA256SUMS.txt`—are packaged via [.github/workflows/release.yml](.github/workflows/release.yml) on tagged releases (`v*`).
+
+Building from source requires a Rust 2021 toolchain (tested with `rustc 1.99.0` on Windows MSVC and stable Rust on Linux/macOS).
 
 ### Default Build (Bundled Zstandard 1.5.7)
 
@@ -152,23 +154,29 @@ fn round_trip() -> Result<(), GdeltaError> {
 
 ## Benchmark Summary
 
-All measurements below were collected with the unmodified Rust release build (`v0.3.0`, Windows 11 x64, 20 logical CPUs, bundled Zstd `1.5.7`) and passed 100% SHA-256 round-trip reconstruction against real GGUF checkpoints (`0.5B` to `8B`, up to `6.60 GB`). Full methodology, dataset SHA-256 hashes, two-way entropy ablations, BF16 provenance analysis, and raw JSON logs are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [benchmarks/](benchmarks/).
+All measurements below were collected with the unmodified Rust release build (`v0.3.1` with cross-name alias comparison for mismatched-type tensors; `v0.3.0` Phase 3 logs preserved unmodified for provenance and confirmed `0`-byte identical on `11/12` pairs; Windows 11 x64, 20 logical CPUs, bundled Zstd `1.5.7`) and passed 100% SHA-256 round-trip reconstruction against real GGUF checkpoints (`0.5B` to `8B`, up to `6.60 GB`). Full methodology, dataset SHA-256 hashes, two-way entropy ablations, BF16 provenance analysis, and raw JSON logs are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [benchmarks/](benchmarks/).
 
-### Representative Results Across Regimes
+### Complete 12-Pair Results Across Regimes
 
-*Advantage factor = `baseline_bytes / patch_bytes`. Decimal MB (`10^6` B) / GB (`10^9` B) for file sizes; binary MiB (`2^20` B) for RAM. `base_ggml_block_xor` (BlkXOR) and `base_xet_cdc` are local size-accounting baselines/simulations (see [Limitations & Scope Disclosures](#limitations--scope-disclosures)).*
+*Advantage factor = `baseline_bytes / patch_bytes`. Decimal MB (`10^6` B) / GB (`10^9` B) for file sizes; binary MiB (`2^20` B) for RAM. `base_ggml_block_xor` (BlkXOR) and `base_xet_cdc` are local size-accounting baselines/simulations reproducible via [tools/bench_baselines.py](tools/bench_baselines.py) and `cargo run --release --example baseline_bench` (see [Limitations & Scope Disclosures](#limitations--scope-disclosures)).*
 
 | Pair ID | Regime (Split) | Target Size | `base_xet_cdc` (Local Sim.) | `base_ggml_block_xor` (Zstd-3) | **`gguf-delta` (`GDL2 v2`)** | vs. `BlkXOR` (Default) | Same Pure `Zstd-5` (`rans=0`) | Default vs. `BlkXOR` Per-Plane `rANS` |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `05b_R1_josie` | SFT + untied head *(Dev, sym. alias)* | 491.4 MB | 69.45% | 39.61% *(37.70% Z19)* | **8.69%** (`42.70 MB`) | **`4.34×`** *(Z19)* / `4.56×` *(Z3)* | `2.70×` | `4.26×` |
+| `05b_R3_awq_imat` | Re-quant untied→tied *(Dev, sym. alias)*† | 397.8 MB | 62.54% | 35.51%* *(33.48% Z19)* | **11.44%** (`45.49 MB`) | **`3.11×`** *(Z3)* / **`2.93×`** *(Z19)* | `2.02×`† | **`2.86×`** |
 | `05b_R1_ablit` | Surgical abliteration *(Dev)* | 397.8 MB | 62.53% | 26.47% | **9.55%** (`37.99 MB`) | `2.77×` *(Z3)* / `2.54×` *(Z19)* | `1.72×` | `2.42×` |
+| `05b_R1_josie` | SFT + untied head *(Dev, sym. alias)* | 491.4 MB | 69.45% | 39.61%* *(37.70% Z19)* | **8.69%** (`42.70 MB`) | **`4.34×`** *(Z19)* / `4.56×` *(Z3)* | `2.70×` | `4.26×` |
+| `05b_R2_base_inst` | Full-rank `Base -> Inst` *(Dev)* | 397.8 MB | 97.06% | 62.51% | **40.50%** (`161.11 MB`) | `1.54×` *(Z3)* | — | — |
 | `15b_R1_ablit` | Surgical abliteration *(Dev)* | 986.0 MB | 78.80% | 30.09% | **11.18%** (`110.25 MB`) | `2.69×` *(Z3)* | — | — |
+| `15b_R2_base_inst` | `Base -> Inst` *(Dev)* | 986.0 MB | 98.09% | 37.26% | **15.01%** (`147.96 MB`) | `2.48×` *(Z3)* | — | — |
 | `15b_R3_q4_to_q6` | Cross-quant `Q4_K_M -> Q6_K` *(Dev)* | 1.273 GB | 71.89% | 69.78% | **28.10%** (`357.63 MB`) | `2.48×` *(Z3)* | — | — |
-| `holdout_R3_llama1b_q6` | Cross-quant `Q4_K_M -> Q6_K` *(Holdout 1B)* | 1.022 GB | 83.16% | 66.13% | **26.28%** (`268.54 MB`) | `2.52×` *(Z3)* / `2.50×` *(Z19)* | `2.04×` | `2.51×` |
-| **`8b_R3_llama31_q4_to_q6`** | **Cross-quant `Q4_K_M -> Q6_K` *(Scale 8B)*** | **6.596 GB** | **80.95%** | **78.59%** | **31.20%** (`2.058 GB`) | **`2.52×`** *(-3.13 GB)* | **`2.07×`** | **`2.51×`** *(-3.12 GB)* |
-| `holdout_R2_llama1b` | Full-rank `Base -> Inst` *(Holdout 1B)* | 807.7 MB | 98.15% | 68.98% | **48.40%** (`390.96 MB`) | `1.43×` *(Z3)* / `1.40×` *(Z19)* | `1.16×` | `1.37×` |
-| **`8b_R1_llama31_ablit`** | **Cross-gen `Llama-3.1 -> 3.0-ablit` *(Scale 8B)*** | **4.921 GB** | **98.43%** | **68.18%** | **48.55%** (`2.389 GB`) | **`1.40×`** *(-966 MB)* | **`1.13×`** | **`1.35×`** *(-845 MB)* |
 | `R_neg_uncorr` | Synthetic uncorrelated *(Neg. Control)* | 14.7 MB | 100.05% | 98.92% | **98.84%** (`14.54 MB`) | `1.00×` *(no bloat)* | — | — |
+| `holdout_R2_llama1b` | Full-rank `Base -> Inst` *(Holdout 1B)* | 807.7 MB | 98.15% | 68.98% | **48.40%** (`390.96 MB`) | `1.43×` *(Z3)* / `1.40×` *(Z19)* | `1.16×` | `1.37×` |
+| `holdout_R3_llama1b_q6` | Cross-quant `Q4_K_M -> Q6_K` *(Holdout 1B)* | 1.022 GB | 83.16% | 66.13% | **26.28%** (`268.54 MB`) | `2.52×` *(Z3)* / `2.50×` *(Z19)* | `2.04×` | `2.51×` |
+| **`8b_R1_llama31_ablit`** | **Cross-gen `Llama-3.1 -> 3.0-ablit` *(Scale 8B)*** | **4.921 GB** | **98.43%** | **68.18%** | **48.55%** (`2.389 GB`) | **`1.40×`** *(-966 MB)* | **`1.13×`** | **`1.35×`** *(-845 MB)* |
+| **`8b_R3_llama31_q4_to_q6`** | **Cross-quant `Q4_K_M -> Q6_K` *(Scale 8B)*** | **6.596 GB** | **80.95%** | **78.59%** | **31.20%** (`2.058 GB`) | **`2.52×`** *(-3.13 GB)* | **`2.07×`** | **`2.51×`** *(-3.12 GB)* |
+
+*\*Symmetric cross-name exact-copy aliasing enabled on both `gguf-delta` and `BlkXOR` for `05b_R3_awq_imat` (`base.output.weight` `Q8_0` == `target.token_embd.weight`) and `05b_R1_josie` (`base.token_embd.weight` `Q8_0` == `target.output.weight`).*  
+*†In `v0.3.0` (and with `--no-alias`), `05b_R3_awq_imat` was `24.81%` (`98.68 MB`) vs. name-first `BlkXOR` `69.34%` (`275.84 MB`, `2.02×` at matched pure `Zstd-5`, `2.69×` vs. `BlkXOR rANS`). In `v0.3.1`, competing cross-name aliasing reduces `05b_R3_awq_imat` to `11.44%` (`45.49 MB`, `-53.19 MB`) and achieves `3.11×` (`Z3`) / `2.86×` (`rANS`) against cross-aliased `BlkXOR` (`141.28 MB` / `129.96 MB`).*
 
 Key empirical takeaways:
 
@@ -176,7 +184,7 @@ Key empirical takeaways:
 2. **Contextual rank rANS drives heavy-drift gains:** On heavy full-rank drift (`holdout_R2_llama1b` and `8b_R1_llama31_ablit`), removing contextual rANS narrows same-Zstd advantage to `1.12×–1.16×`, while upgrading `BlkXOR` to per-byte-plane rANS or the Shannon floor leaves `gguf-delta` ahead by `1.35×–1.37×` (`-845 MB` on 8B). On both 8B pairs, `95.1%–95.7%` of rANS savings come from contextual rank coding and `4.3%–4.9%` from header rANS.
 3. **Provenance resolution of `8b_R1_llama31_ablit`:** Direct BF16 safetensors verification (`64/64` RMSNorms and layer-8 `k_proj`/`v_proj` bit-identical to `unsloth/llama-3-8b-Instruct`; rank-2 SVD on `o_proj` vs. Llama 3.0) established that `mlabonne/Meta-Llama-3.1-8B-Instruct-abliterated` was derived from Llama 3.0 rather than Llama 3.1. Consequently, `8b_R1_llama31_ablit` is classified as a cross-generation full-rank transition rather than an abliteration scaling point.
 4. **Throughput & bounded working memory (`14.7 MB -> 6.60 GB`):**
-   - `diff -j 8`: **`30.7–102.3 MB/s`**, Peak Working Set **`182.6–333.1 MiB`** (`383.5–412.0 MiB` Commit).
+   - `diff -j 8`: **`29.3–102.3 MB/s`**, Peak Working Set **`182.6–333.1 MiB`** (`381.1–412.0 MiB` Commit).
    - `apply -j 1`: **`16.5–68.3 MB/s`**, Peak Working Set **`12.4–13.8 MiB`**.
    - `apply -j 8` / `-j 16`: **`111.6–244.5 MB/s`** (`33.5–45.7 MiB` WS) / **`125.2–314.8 MB/s`** (`55.7–71.1 MiB` WS, `246.2 MiB` Commit).
    - Controlled 6-run fixed-payload testing (`52.5 MiB` target split into `64`, `8`, or `1` tensor) confirms working memory for quantized tensors is bounded by the tile cap (`MAXE = 2^20` weights) times active worker slots admitted per tensor (`280.34 MiB` at `8` tiles/tensor vs. `281.62 MiB` at `64` tiles/tensor at `-j 8`).
@@ -191,22 +199,38 @@ Key empirical takeaways:
 
 ---
 
-## Testing & Conformance
+## Testing, Conformance & Reproducing Baselines
 
-The Rust workspace ships with **26 unit tests** and **15 wire-format conformance tests** covering all §9 bit-level vectors in [docs/WIRE_FORMAT.md](docs/WIRE_FORMAT.md), nonfinite `f16` edge cases, strict Zstd profile validation, defensive rejection of corrupted headers/stripes, and CLI exit codes:
+The Rust workspace ships with **27 unit tests** and **16 wire-format conformance tests** covering all §9 bit-level vectors in [docs/WIRE_FORMAT.md](docs/WIRE_FORMAT.md), nonfinite `f16` edge cases, cross-name alias competition, strict Zstd profile validation, defensive rejection of corrupted headers/stripes, and CLI exit codes:
 
 ```bash
 cargo test --workspace --release --locked
 ```
 
-Optional Python cross-implementation tests in [tests/test_interop.py](tests/test_interop.py) and [tests/test_decoder_modes.py](tests/test_decoder_modes.py) (`1,386` legal `(bt, t, hm)` tuples across all `64` quantization pairs and all `11` CLI ablation flags) require an external checkout of the Round 2 Python/C99 reference (`GDELTA_R2=...`). They are not required to build, test, or use the Rust library and CLI.
+### Reproducing the Comparative Baselines
+
+All size-accounting baselines reported in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) can be reproduced locally on any pair of `.gguf` files using tools bundled in this repository (no external checkouts required):
+
+```bash
+# Python suite: base_zstd(-9), base_xet_cdc, base_zstd_patch, base_zstd_tensor_patch,
+# base_bitx_zipnn_xor, base_ggml_block_xor, and order-0 Shannon lower bound
+python tools/bench_baselines.py base.gguf target.gguf \
+  --only zstd9 xet zstd_patch tensor_xor tensor_patch --allow-alias --shannon -j 8
+
+# Zero-dependency multithreaded Rust suite: BitX & GGML Block-XOR (Zstd-3/5/19),
+# per-byte-plane 32 KiB striped rANS (calling gdelta-core::rans::encode), and Shannon LB
+cargo run --release --locked --example baseline_bench -- base.gguf target.gguf \
+  --allow-alias --zstd19 -j 8
+```
+
+Optional Python cross-implementation tests in [tests/test_interop.py](tests/test_interop.py) and [tests/test_decoder_modes.py](tests/test_decoder_modes.py) (`1,386` legal `(bt, t, hm)` tuples across all `64` quantization pairs and all `11` CLI ablation flags) require an external checkout of the Round 2 Python/C99 reference (`GDELTA_R2=...`). They are not required to build, test, benchmark baselines, or use the Rust library and CLI.
 
 ---
 
 ## Limitations & Scope Disclosures
 
-- **Baseline scope:** `base_xet_cdc` is a local Python simulation of content-defined chunking with `zstd-1` per novel chunk (not a live `hf-xet` server run). `base_bitx_zipnn_xor` and `base_ggml_block_xor` are local GGUF re-implementations / byte-accounting estimates without standalone decoders. External tools `reminis` and `tenz` have not yet been benchmarked locally; all comparative ratios are scoped strictly to the baselines reported in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
-- **Name-first alias policy:** `gguf-delta` currently proposes cross-name aliases only when a target tensor name is absent from `base` (e.g., `output.weight` matching `token_embd.weight` on `05b_R1_josie`). When a same-name tensor exists with a different quantization type (as in `05b_R3_awq_imat`), cross-name copy search is not triggered.
+- **Baseline scope:** `base_xet_cdc` is a local simulation of content-defined chunking with `zstd-1` per novel chunk (not a live `hf-xet` server run). `base_bitx_zipnn_xor` and `base_ggml_block_xor` are local GGUF re-implementations / byte-accounting estimates without standalone decoders; all baseline code is included in [tools/bench_baselines.py](tools/bench_baselines.py) and [crates/gdelta-core/examples/baseline_bench.rs](crates/gdelta-core/examples/baseline_bench.rs). External tools `reminis` and `tenz` have not yet been benchmarked locally; all comparative ratios are scoped strictly to the baselines reported in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+- **Alias search scope (`v0.3.1`):** `gguf-delta` proposes cross-name aliases when a target tensor name is absent from `base`, differs in shape, or exists in `base` with a different quantization type (selecting the smaller encoding, with a fast `COPY` path for byte-identical matches—improving `05b_R3_awq_imat` from `24.81%` to `11.44%`). Same-name, same-type tensors pair directly without cross-name search, and candidate probing is bounded to semantic pairs (`output.weight` ↔ `token_embd.weight`), matching suffixes, and up to `32` same-shape base tensors.
 - **Scale coverage:** Verified up to `8B` (`6.60 GB`, `> 4 GiB` file offsets) on `Qwen2.5` and `Llama-3.x` architectures; `70B`-class checkpoints have not yet been measured.
 - **Decode throughput ceilings:** Current `apply` throughput (`125–315 MB/s` at `-j 16`) is bounded by the sequential `base` SHA-256 pre-pass, scalar `binary64` tile reconstruction (chosen for cross-architecture bit-exactness), and full destination `sync_all()` on commit.
 

@@ -374,6 +374,10 @@ impl ZstdEncoderCtx {
     }
 
     fn pledge(&mut self, size: u64) -> Result<()> {
+        self.pledge_level(size, 9)
+    }
+
+    fn pledge_level(&mut self, size: u64, level: i32) -> Result<()> {
         if size >= SIZE_ERROR {
             return Err(Limit("Zstd pledged size"));
         }
@@ -381,7 +385,7 @@ impl ZstdEncoderCtx {
         // SAFETY: called before first input on a fresh exclusive CCtx.
         // Defaults: no dictionary, no worker threads, synchronous operation.
         unsafe {
-            checked(ZSTD_CCtx_setParameter(ctx, C_LEVEL, 9), "level 9")?;
+            checked(ZSTD_CCtx_setParameter(ctx, C_LEVEL, level), "level")?;
             checked(
                 ZSTD_CCtx_setParameter(ctx, C_CHECKSUM, 0),
                 "disable checksum",
@@ -393,6 +397,36 @@ impl ZstdEncoderCtx {
             checked(ZSTD_CCtx_setPledgedSrcSize(ctx, size), "pledged size")?;
         }
         Ok(())
+    }
+
+    /// Return the exact Zstandard compressed byte count for arbitrarily large
+    /// inputs (one-shot when <= 8 MiB, pledged streaming otherwise).
+    pub fn compress_size(
+        &mut self,
+        input: &[u8],
+        level: i32,
+        scratch: &mut Vec<u8>,
+    ) -> Result<u64> {
+        if input.len() <= 8 * MIB {
+            self.compress(input, scratch, level)?;
+            return Ok(scratch.len() as u64);
+        }
+        let mut stream = Self::new()?;
+        stream.pledge_level(input.len() as u64, level)?;
+        // SAFETY: no arguments; supported library versions use ~128 KiB.
+        let out_size = unsafe { ZSTD_CStreamOutSize() };
+        if !(1..=MIB).contains(&out_size) {
+            return Err(Limit("Zstd output chunk length"));
+        }
+        scratch.resize(out_size, 0);
+        let mut total = 0u64;
+        stream.feed(input, scratch, true, &mut |chunk| {
+            total = total
+                .checked_add(chunk.len() as u64)
+                .ok_or(Limit("compressed output"))?;
+            Ok(())
+        })?;
+        Ok(total)
     }
 
     fn feed(

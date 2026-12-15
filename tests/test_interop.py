@@ -439,10 +439,12 @@ def interop(folder, name, x, y, kind):
 
     data, res = native(1)
     if not kind:
-        # Enforce both gates. The absolute gap in patch/target is in
-        # percentage points; also cap the relative size vs the R2 patch.
-        assert 500*abs(len(data)-len(pydata)) <= len(y), (name, len(data), len(pydata), len(y))
-        assert 100*len(data) <= 102*len(pydata), (name, len(data), len(pydata))
+        # Enforce both no-regression gates vs. the frozen Round 2 oracle.
+        # v0.3.1 may beat the oracle via cross-name aliasing on mismatched-type
+        # or mismatched-dimension tensors (e.g. `shape-mismatch` in `mixed`),
+        # so cap positive growth rather than penalizing improvements.
+        assert 500 * (len(data) - len(pydata)) <= len(y), (name, len(data), len(pydata), len(y))
+        assert 100 * len(data) <= 102 * len(pydata), (name, len(data), len(pydata))
     for j in (4,8):
         par, _ = native(j,guard="auto")
         assert par == data, (name, j)

@@ -1019,3 +1019,235 @@ fn awq_and_rank4_deterministic_diff_and_tight_apply() {
         check_fit(rank);
     }
 }
+
+type TensorEntry<'a> = (&'a [u8], &'a [u64], u32, Vec<u8>);
+
+fn build_gguf_v3(tensors: &[TensorEntry<'_>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"GGUF");
+    out.extend_from_slice(&3u32.to_le_bytes());
+    out.extend_from_slice(&(tensors.len() as u64).to_le_bytes());
+    out.extend_from_slice(&0u64.to_le_bytes());
+    let mut body = Vec::new();
+    for (name, dims, ty, raw) in tensors {
+        let off = body.len() as u64;
+        out.extend_from_slice(&(name.len() as u64).to_le_bytes());
+        out.extend_from_slice(name);
+        out.extend_from_slice(&(dims.len() as u32).to_le_bytes());
+        for &d in *dims {
+            out.extend_from_slice(&d.to_le_bytes());
+        }
+        out.extend_from_slice(&ty.to_le_bytes());
+        out.extend_from_slice(&off.to_le_bytes());
+        body.extend_from_slice(raw);
+        let padded = body.len().next_multiple_of(32);
+        body.resize(padded, 0);
+    }
+    let header_end = out.len().next_multiple_of(32);
+    out.resize(header_end, 0);
+    out.extend_from_slice(&body);
+    out
+}
+
+fn encode_q4_0(vals: &[i8]) -> Vec<u8> {
+    assert_eq!(vals.len() % 32, 0);
+    let mut out = Vec::with_capacity(vals.len() / 32 * 18);
+    for base in (0..vals.len()).step_by(32) {
+        let blk = &vals[base..base + 32];
+        out.extend_from_slice(&0x3c00u16.to_le_bytes()); // d = 1.0
+        for i in 0..16 {
+            let lo = (blk[i].clamp(-8, 7) + 8) as u8;
+            let hi = (blk[i + 16].clamp(-8, 7) + 8) as u8;
+            out.push(lo | (hi << 4));
+        }
+    }
+    out
+}
+
+fn encode_q8_0(vals: &[i8]) -> Vec<u8> {
+    assert_eq!(vals.len() % 32, 0);
+    let mut out = Vec::with_capacity(vals.len() / 32 * 34);
+    for base in (0..vals.len()).step_by(32) {
+        out.extend_from_slice(&0x3c00u16.to_le_bytes()); // d = 1.0
+        for &v in &vals[base..base + 32] {
+            out.push(v as u8);
+        }
+    }
+    out
+}
+
+#[test]
+fn cross_name_alias_competes_with_mismatched_same_name_quant() {
+    let f = Files::new();
+    const N: usize = 256 * 32;
+    let mut rng = Rng(0x5157_4150);
+    let base_vals: Vec<i8> = (0..N).map(|_| rng.centered(7) as i8).collect();
+    // Perturb Q4_0 same-name base slightly vs exact Q8_0 output.weight.
+    let q4_vals: Vec<i8> = base_vals
+        .iter()
+        .map(|&v| (v as i32 + rng.centered(2)).clamp(-8, 7) as i8)
+        .collect();
+    let q8_exact = encode_q8_0(&base_vals);
+    let q4_base = encode_q4_0(&q4_vals);
+
+    // Case 1: Byte-identical cross-name alias (awq_imat untied->tied pattern).
+    let base_bytes = build_gguf_v3(&[
+        (b"token_embd.weight", &[256, 32], 2, q4_base.clone()),
+        (b"output.weight", &[256, 32], 8, q8_exact.clone()),
+    ]);
+    let target_exact = build_gguf_v3(&[(b"token_embd.weight", &[256, 32], 8, q8_exact.clone())]);
+    fs::write(&f.base, &base_bytes).unwrap();
+    fs::write(&f.out, &target_exact).unwrap();
+
+    let s1 = diff(
+        &f.base,
+        &f.out,
+        &f.patch,
+        &DiffOptions {
+            threads: 1,
+            guard: GuardMode::Off,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let p1 = fs::read(&f.patch).unwrap();
+    let s4 = diff(
+        &f.base,
+        &f.out,
+        &f.patch,
+        &DiffOptions {
+            threads: 4,
+            guard: GuardMode::Off,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let p4 = fs::read(&f.patch).unwrap();
+    assert_eq!(p1, p4);
+    assert_eq!(s1.records[wire::COPY as usize], 1);
+    assert_eq!(s1.records[wire::QUANT as usize], 0);
+    f.restore(
+        &base_bytes,
+        &p1,
+        &target_exact,
+        ApplyOptions {
+            expected_target_sha256: Some(sha256(&target_exact)),
+            ..options(4)
+        },
+    );
+
+    let s_no_alias = diff(
+        &f.base,
+        &f.out,
+        &f.patch,
+        &DiffOptions {
+            threads: 4,
+            guard: GuardMode::Off,
+            flags: AblationFlags {
+                no_alias: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(s_no_alias.records[wire::QUANT as usize], 1);
+    assert!(s1.patch_bytes * 10 < s_no_alias.patch_bytes);
+    assert_eq!(s4.patch_bytes, s1.patch_bytes);
+
+    // Case 2: Slightly perturbed target (non-exact alias still beats mismatched same-name).
+    let perturbed: Vec<i8> = base_vals
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| if i % 16 == 0 { v.saturating_add(1) } else { v })
+        .collect();
+    let target_near =
+        build_gguf_v3(&[(b"token_embd.weight", &[256, 32], 8, encode_q8_0(&perturbed))]);
+    fs::write(&f.out, &target_near).unwrap();
+    let near_on = diff(
+        &f.base,
+        &f.out,
+        &f.patch,
+        &DiffOptions {
+            threads: 4,
+            guard: GuardMode::Off,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let near_patch = fs::read(&f.patch).unwrap();
+    let near_off = diff(
+        &f.base,
+        &f.out,
+        &f.patch,
+        &DiffOptions {
+            threads: 4,
+            guard: GuardMode::Off,
+            flags: AblationFlags {
+                no_alias: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(near_on.patch_bytes < near_off.patch_bytes);
+    f.restore(
+        &base_bytes,
+        &near_patch,
+        &target_near,
+        ApplyOptions {
+            expected_target_sha256: Some(sha256(&target_near)),
+            ..options(4)
+        },
+    );
+
+    // Case 3: Correlated alias is noisier than same-name Q4_0 -> never regresses vs same-name.
+    let noisy_alias: Vec<i8> = base_vals
+        .iter()
+        .map(|&v| (v as i32 + rng.centered(2)).clamp(-127, 127) as i8)
+        .collect();
+    let base_clean_q4 = build_gguf_v3(&[
+        (b"token_embd.weight", &[256, 32], 2, encode_q4_0(&base_vals)),
+        (b"output.weight", &[256, 32], 8, encode_q8_0(&noisy_alias)),
+    ]);
+    fs::write(&f.base, &base_clean_q4).unwrap();
+    fs::write(&f.out, &target_exact).unwrap();
+    let cmp_on = diff(
+        &f.base,
+        &f.out,
+        &f.patch,
+        &DiffOptions {
+            threads: 4,
+            guard: GuardMode::Off,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let cmp_patch = fs::read(&f.patch).unwrap();
+    let cmp_off = diff(
+        &f.base,
+        &f.out,
+        &f.patch,
+        &DiffOptions {
+            threads: 4,
+            guard: GuardMode::Off,
+            flags: AblationFlags {
+                no_alias: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(cmp_on.patch_bytes <= cmp_off.patch_bytes);
+    f.restore(
+        &base_clean_q4,
+        &cmp_patch,
+        &target_exact,
+        ApplyOptions {
+            expected_target_sha256: Some(sha256(&target_exact)),
+            ..options(4)
+        },
+    );
+}

@@ -1066,19 +1066,64 @@ impl<'a> Delta<'a, '_> {
         }
     }
 
+    fn same_tensor_bytes(&mut self, a: &Tensor, x: &Tensor) -> Result<bool> {
+        if a.bytes != x.bytes {
+            return Ok(false);
+        }
+        let mut done = 0u64;
+        while done < x.bytes {
+            let n = (x.bytes - done).min(BUF_SIZE as u64) as usize;
+            self.coder.base.resize(n, 0);
+            self.coder.data.resize(n, 0);
+            read_at(self.base, a.offset + done, &mut self.coder.base)?;
+            read_at(self.target, x.offset + done, &mut self.coder.data)?;
+            if self.coder.base != self.coder.data {
+                return Ok(false);
+            }
+            done += n as u64;
+        }
+        Ok(true)
+    }
+
     fn tensor(&mut self, out: &mut Writer<'a>, x: &Tensor, bi: &GgufIndex) -> Result<()> {
         let info = type_info(x.ty)?;
         let limit = MAXE / info.block * info.stride;
         let end = x.offset + x.bytes;
         let prior = bi.find(&x.name);
-        if let Some(b) = prior.filter(|b| b.dims == x.dims) {
+        let same = prior.filter(|b| b.dims == x.dims);
+        if let Some(b) = same.filter(|b| b.ty == x.ty) {
             return self.matched(out, x, b, limit);
         }
-        if prior.is_none() && !self.options.flags.no_alias {
-            if let Some(b) = alias_pick(bi, x, self.base, self.target)? {
+        let alias = if !self.options.flags.no_alias {
+            alias_pick(bi, x, self.base, self.target)?
+        } else {
+            None
+        };
+        match (same, alias) {
+            (Some(b), None) => self.matched(out, x, b, limit),
+            (Some(b), Some(a)) => {
+                // Fast path: if the cross-name alias is byte-identical to x,
+                // COPY/ZERO records are strictly optimal and avoid encoding b.
+                if a.ty == x.ty && self.same_tensor_bytes(a, x)? {
+                    return self.matched(out, x, a, limit);
+                }
+                let mut orig = Writer::scratch(out.frames.dest);
+                let mut alt = Writer::scratch(out.frames.dest);
+                self.matched(&mut orig, x, b, limit)?;
+                self.matched(&mut alt, x, a, limit)?;
+                let chosen = if alt.frames.len < orig.frames.len {
+                    alt
+                } else {
+                    orig
+                };
+                out.merge(chosen, &mut self.buf)?;
+                self.advance(end);
+                Ok(())
+            }
+            (None, Some(a)) => {
                 let mut delta = Writer::scratch(out.frames.dest);
                 let mut plain = Writer::scratch(out.frames.dest);
-                self.matched(&mut delta, x, b, limit)?;
+                self.matched(&mut delta, x, a, limit)?;
                 // Abort only if the immutable no-base prefix already loses.
                 self.span(
                     &mut plain,
@@ -1096,10 +1141,10 @@ impl<'a> Delta<'a, '_> {
                 };
                 out.merge(chosen, &mut self.buf)?;
                 self.advance(end);
-                return Ok(());
+                Ok(())
             }
+            (None, None) => self.span(out, x.offset, end, limit, None, false, u64::MAX),
         }
-        self.span(out, x.offset, end, limit, None, false, u64::MAX)
     }
 
     fn run(mut self, out: &mut Writer<'a>) -> Result<()> {
