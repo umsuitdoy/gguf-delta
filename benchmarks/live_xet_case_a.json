@@ -1,0 +1,201 @@
+{
+  "run_id": "windows",
+  "environment": {
+    "qwen": {
+      "run_id": "windows_qwen",
+      "threads": 8,
+      "binary_sha256": "c25e333309601f7caa451a98490e1f97beeab8884e262e50c8e56c88bc58319d",
+      "remote": null,
+      "pair": "qwen",
+      "python": "3.14.7",
+      "system": "Windows",
+      "machine": "AMD64",
+      "cpu_count": 20
+    },
+    "llama": {
+      "run_id": "windows_llama",
+      "threads": 8,
+      "binary_sha256": "c25e333309601f7caa451a98490e1f97beeab8884e262e50c8e56c88bc58319d",
+      "remote": null,
+      "pair": "llama",
+      "python": "3.14.7",
+      "system": "Windows",
+      "machine": "AMD64",
+      "cpu_count": 20
+    }
+  },
+  "pins": {
+    "qwen": {
+      "target": {
+        "repo": "mradermacher/Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1-GGUF",
+        "revision": "3e1a68d4d473e90dc1aacdea8ae8920a24fa96cb",
+        "filename": "Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1.Q4_K_M.gguf",
+        "size": 491402624,
+        "sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf"
+      },
+      "base": {
+        "repo": "bartowski/Qwen2.5-0.5B-Instruct-GGUF",
+        "revision": "41ba88dbac95fed2528c92514c131d73eb5a174b",
+        "filename": "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+        "size": 397808192,
+        "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653"
+      }
+    },
+    "llama": {
+      "target": {
+        "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+        "revision": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+        "filename": "Meta-Llama-3.1-8B-Instruct-Q6_K.gguf",
+        "size": 6596011424,
+        "sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587"
+      },
+      "base": {
+        "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+        "revision": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+        "filename": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+        "size": 4920739232,
+        "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c"
+      }
+    }
+  },
+  "hub": {
+    "qwen-A": {
+      "repo": "mradermacher/Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1-GGUF",
+      "revision": "3e1a68d4d473e90dc1aacdea8ae8920a24fa96cb",
+      "filename": "Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1.Q4_K_M.gguf",
+      "size": 491402624,
+      "sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+      "cold": true,
+      "xet_bytes": 485634924,
+      "wire_bytes": null,
+      "client": "2.7.0",
+      "hf_xet": "1.8.2",
+      "started_at": 1797437134.2178514,
+      "success": true,
+      "wire_basis": "Not packet-captured. xet_bytes = vendor total_transfer_bytes_completed.",
+      "transport": "cold Hub; token=False; isolated HF_HOME, HF_HUB_CACHE, HF_XET_CACHE",
+      "peak_temp_disk_bytes": 491457117,
+      "peak_commit_mib": 516.96875,
+      "elapsed": 15.672829499999352,
+      "cpu": 4.125,
+      "peak_rss": 518279168,
+      "peak_rss_mib": 494.26953125,
+      "backend": "xet_get",
+      "download_s": 15.159301399995456,
+      "interfaces": [
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 281
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 507642954,
+          "tx_bytes": 24721045
+        }
+      ],
+      "os_measurement": "psutil.net_io_counters(pernic=True) deltas over download only, all host traffic; not process-attributed or aggregated across adapters",
+      "process_io_bytes": {
+        "read": 1041601,
+        "write": 491479736,
+        "scope": "Mixed OS process I/O, not network bytes"
+      },
+      "actual_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+      "actual_size": 491402624,
+      "source": "hub-cold"
+    },
+    "llama-A": {
+      "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+      "revision": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+      "filename": "Meta-Llama-3.1-8B-Instruct-Q6_K.gguf",
+      "size": 6596011424,
+      "sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587",
+      "cold": true,
+      "xet_bytes": 6590309089,
+      "wire_bytes": null,
+      "client": "2.7.0",
+      "hf_xet": "1.8.2",
+      "started_at": 1797437163.3268213,
+      "success": true,
+      "wire_basis": "Not packet-captured. xet_bytes = vendor total_transfer_bytes_completed.",
+      "transport": "cold Hub; token=False; isolated HF_HOME, HF_HUB_CACHE, HF_XET_CACHE",
+      "peak_temp_disk_bytes": 6596239673,
+      "peak_commit_mib": 1978.7578125,
+      "elapsed": 136.47952929999883,
+      "cpu": 48.03125,
+      "peak_rss": 2049089536,
+      "peak_rss_mib": 1954.1640625,
+      "backend": "xet_get",
+      "download_s": 130.76523540000198,
+      "interfaces": [
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 0
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 2253
+        },
+        {
+          "rx_bytes": 0,
+          "tx_bytes": 2016
+        },
+        {
+          "rx_bytes": 6845930082,
+          "tx_bytes": 317731309
+        }
+      ],
+      "os_measurement": "psutil.net_io_counters(pernic=True) deltas over download only, all host traffic; not process-attributed or aggregated across adapters",
+      "process_io_bytes": {
+        "read": 1040765,
+        "write": 6596413955,
+        "scope": "Mixed OS process I/O, not network bytes"
+      },
+      "actual_sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587",
+      "actual_size": 6596011424,
+      "source": "hub-cold"
+    }
+  },
+  "scope": "Xet counters are client data, not TLS/packet capture. Local HTTP counts are bodies.",
+  "provenance": "Public HfApi.model_info(files_metadata=True); Each target and matched base checked against f.lfs.sha256, f.lfs.size, immutable repo SHA and Windows read-only golden files. Target controls are independent of base selection. The 05b_R1_josie imat base was independently pinned after its target-only A run. API checks on 2026-12-16.",
+  "cache": "Separate disposable .work/hf_cache child per control. Source GGUFs not reused as downloads. Temporary control copies removed after SHA-256 verification.",
+  "os_scope": "Anonymized per-interface host-wide deltas, no per-process network attribution. Peak RSS = Windows PeakWorkingSetSize, peak commit = PeakPagefileUsage. CPU and elapsed include SHA. Download time excludes independent SHA."
+}

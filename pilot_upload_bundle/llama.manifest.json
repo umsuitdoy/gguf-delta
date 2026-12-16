@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "codec": "gguf-delta",
+  "wire_format": "GDL2-v2",
+  "target": {
+    "path": "Meta-Llama-3.1-8B-Instruct-Q6_K.gguf",
+    "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+    "commit": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+    "size_bytes": 6596011424,
+    "sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587"
+  },
+  "patches": [
+    {
+      "base": {
+        "path": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+        "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+        "commit": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+        "size_bytes": 4920739232,
+        "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c"
+      },
+      "patch": {
+        "path": "llama.gdelta",
+        "size_bytes": 2057665852,
+        "sha256": "701025ea5ca84e3e5c3fdef8c50cfcbb45c0c067f9816657521714411ba4fd96"
+      }
+    }
+  ]
+}

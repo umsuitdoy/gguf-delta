@@ -14,6 +14,10 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-pilot/
+.pytest_cache/
+.work/
+/bin/
 
 # OS & editor files
 .DS_Store

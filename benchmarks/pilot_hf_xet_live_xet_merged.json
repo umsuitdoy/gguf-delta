@@ -1,0 +1,451 @@
+{
+  "run_id": "live_xet",
+  "environment": {
+    "qwen": {
+      "run_id": "live_xet_qwen",
+      "threads": 8,
+      "binary_sha256": "c25e333309601f7caa451a98490e1f97beeab8884e262e50c8e56c88bc58319d",
+      "remote": [
+        "umsuitday/gguf-delta-pilot-private",
+        "b04a20faee369190232d286f608c71d7095d06f9"
+      ],
+      "pair": "qwen",
+      "python": "3.14.7",
+      "system": "Windows",
+      "machine": "AMD64",
+      "cpu_count": 20
+    },
+    "llama": {
+      "run_id": "live_xet_llama",
+      "threads": 8,
+      "binary_sha256": "c25e333309601f7caa451a98490e1f97beeab8884e262e50c8e56c88bc58319d",
+      "remote": [
+        "umsuitday/gguf-delta-pilot-private",
+        "b04a20faee369190232d286f608c71d7095d06f9"
+      ],
+      "pair": "llama",
+      "python": "3.14.7",
+      "system": "Windows",
+      "machine": "AMD64",
+      "cpu_count": 20
+    }
+  },
+  "pins": {
+    "qwen": {
+      "target": {
+        "repo": "mradermacher/Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1-GGUF",
+        "revision": "3e1a68d4d473e90dc1aacdea8ae8920a24fa96cb",
+        "filename": "Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1.Q4_K_M.gguf",
+        "size": 491402624,
+        "sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf"
+      },
+      "base": {
+        "repo": "bartowski/Qwen2.5-0.5B-Instruct-GGUF",
+        "revision": "41ba88dbac95fed2528c92514c131d73eb5a174b",
+        "filename": "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+        "size": 397808192,
+        "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653"
+      }
+    },
+    "llama": {
+      "target": {
+        "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+        "revision": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+        "filename": "Meta-Llama-3.1-8B-Instruct-Q6_K.gguf",
+        "size": 6596011424,
+        "sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587"
+      },
+      "base": {
+        "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+        "revision": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+        "filename": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+        "size": 4920739232,
+        "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c"
+      }
+    }
+  },
+  "hub": {},
+  "artifacts": {
+    "qwen": {
+      "manifest": {
+        "schema_version": 1,
+        "codec": "gguf-delta",
+        "wire_format": "GDL2-v2",
+        "target": {
+          "path": "Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1.Q4_K_M.gguf",
+          "repo": "mradermacher/Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1-GGUF",
+          "commit": "3e1a68d4d473e90dc1aacdea8ae8920a24fa96cb",
+          "size_bytes": 491402624,
+          "sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf"
+        },
+        "patches": [
+          {
+            "base": {
+              "path": "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+              "repo": "bartowski/Qwen2.5-0.5B-Instruct-GGUF",
+              "commit": "41ba88dbac95fed2528c92514c131d73eb5a174b",
+              "size_bytes": 397808192,
+              "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653"
+            },
+            "patch": {
+              "path": "qwen.gdelta",
+              "size_bytes": 42698269,
+              "sha256": "b7913fd52a536e3d11401833b35345c75fa9a00efe2778f260689c5ed666e101",
+              "repo": "umsuitday/gguf-delta-pilot-private",
+              "commit": "b04a20faee369190232d286f608c71d7095d06f9"
+            }
+          }
+        ]
+      },
+      "hosted_sidecar": true
+    },
+    "llama": {
+      "manifest": {
+        "schema_version": 1,
+        "codec": "gguf-delta",
+        "wire_format": "GDL2-v2",
+        "target": {
+          "path": "Meta-Llama-3.1-8B-Instruct-Q6_K.gguf",
+          "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+          "commit": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+          "size_bytes": 6596011424,
+          "sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587"
+        },
+        "patches": [
+          {
+            "base": {
+              "path": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+              "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+              "commit": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+              "size_bytes": 4920739232,
+              "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c"
+            },
+            "patch": {
+              "path": "llama.gdelta",
+              "size_bytes": 2057665852,
+              "sha256": "701025ea5ca84e3e5c3fdef8c50cfcbb45c0c067f9816657521714411ba4fd96",
+              "repo": "umsuitday/gguf-delta-pilot-private",
+              "commit": "b04a20faee369190232d286f608c71d7095d06f9"
+            }
+          }
+        ]
+      },
+      "hosted_sidecar": true
+    }
+  },
+  "measurements": [
+    {
+      "pair": "qwen",
+      "case": "B-cold",
+      "mbps": null,
+      "transport": "hub",
+      "verified": true,
+      "threads": 8,
+      "started_at": 1797443068.1238794,
+      "isolated_transfer_cache": true,
+      "result": {
+        "selected_path": "patch",
+        "wire_bytes": 42701580,
+        "wasted_bytes": 0,
+        "patch_bytes": 42698269,
+        "target_bytes": 491402624,
+        "timings_s": {
+          "manifest": 5.099999543745071e-05,
+          "lock": 0.00012870000500697643,
+          "cache_lookup": 0.00019420000171521679,
+          "preflight": 0.0025628000003052875,
+          "base_lookup": 0.3102906999993138,
+          "patch_fetch": 8.506861200003186,
+          "patch_verify": 0.09822529999655671,
+          "apply": 3.7912604000011925,
+          "output_verify": 0.6469398999979603,
+          "publish": 0.002368399997067172,
+          "cleanup": 0.005974899999273475,
+          "resolve": 5.099999543745071e-05,
+          "base_lookup_hash": 0.310484900001029,
+          "download": 8.506861200003186,
+          "target_verify": 0.6469398999979603,
+          "total_wall": 13.367114699998638,
+          "total": 13.367114699998638
+        },
+        "cpu_time_s": 18.78125,
+        "cpu_source": "process_time+GetProcessTimes",
+        "peak_rss_mib": 147.3125,
+        "peak_commit_mib": 148.8046875,
+        "peak_temp_disk_bytes": 534100893,
+        "cache_state": "local_base",
+        "target_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+        "verified": true,
+        "fallback_reason": null,
+        "wasted_time_s": 0.0,
+        "network_s": 8.506817599998612,
+        "apply_calls": 1,
+        "base_digest_reused": false,
+        "wire_source": "hf_xet.total_transfer_bytes_completed",
+        "transfers": [
+          {
+            "kind": "patch",
+            "backend": "hf_xet",
+            "wire_bytes": 42701580,
+            "wire_source": "hf_xet.total_transfer_bytes_completed",
+            "repo": "umsuitday/gguf-delta-pilot-private",
+            "commit": "b04a20faee369190232d286f608c71d7095d06f9",
+            "path": "qwen.gdelta",
+            "isolated_cache": true,
+            "huggingface_hub": "2.7.0",
+            "hf_xet": "1.8.2",
+            "worker_s": 8.255111600003147,
+            "elapsed_s": 8.506817599998612
+          }
+        ],
+        "error": null
+      },
+      "stage_leftovers": [],
+      "independent_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf"
+    },
+    {
+      "pair": "qwen",
+      "case": "E-corrupt",
+      "mbps": null,
+      "transport": "hub",
+      "verified": true,
+      "injection": "local bit flip after real transfer; extra private copy included",
+      "threads": 8,
+      "started_at": 1797443082.0137198,
+      "isolated_transfer_cache": true,
+      "result": {
+        "selected_path": "full",
+        "wire_bytes": 528336504,
+        "wasted_bytes": 42701580,
+        "patch_bytes": 42698269,
+        "target_bytes": 491402624,
+        "timings_s": {
+          "manifest": 0.0001813000053516589,
+          "lock": 0.00019219999376218766,
+          "cache_lookup": 0.0004208999962429516,
+          "preflight": 0.006575500003236812,
+          "base_lookup": 0.44961850000254344,
+          "patch_fetch": 4.77647469999647,
+          "patch_verify": 0.06374720000167144,
+          "cleanup": 0.006031800003256649,
+          "full_fetch": 15.103335400002834,
+          "output_verify": 0.45189419999951497,
+          "publish": 0.04016370000317693,
+          "resolve": 0.0001813000053516589,
+          "base_lookup_hash": 0.4500393999987864,
+          "download": 19.879810099999304,
+          "apply": 0.0,
+          "target_verify": 0.45189419999951497,
+          "total_wall": 20.90506369999639,
+          "total": 20.90506369999639
+        },
+        "cpu_time_s": 6.546875,
+        "cpu_source": "process_time+GetProcessTimes",
+        "peak_rss_mib": 476.015625,
+        "peak_commit_mib": 539.9453125,
+        "peak_temp_disk_bytes": 491455564,
+        "cache_state": "local_base",
+        "target_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf",
+        "verified": true,
+        "fallback_reason": "patch_hash_mismatch",
+        "wasted_time_s": 5.298262800002703,
+        "network_s": 19.782595699995,
+        "apply_calls": 0,
+        "base_digest_reused": false,
+        "wire_source": "hf_xet.total_transfer_bytes_completed",
+        "transfers": [
+          {
+            "kind": "patch",
+            "backend": "hf_xet",
+            "wire_bytes": 42701580,
+            "wire_source": "hf_xet.total_transfer_bytes_completed",
+            "repo": "umsuitday/gguf-delta-pilot-private",
+            "commit": "b04a20faee369190232d286f608c71d7095d06f9",
+            "path": "qwen.gdelta",
+            "isolated_cache": true,
+            "huggingface_hub": "2.7.0",
+            "hf_xet": "1.8.2",
+            "worker_s": 4.365806599998905,
+            "elapsed_s": 4.679297299997415
+          },
+          {
+            "kind": "full",
+            "backend": "hf_xet",
+            "wire_bytes": 485634924,
+            "wire_source": "hf_xet.total_transfer_bytes_completed",
+            "repo": "mradermacher/Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1-GGUF",
+            "commit": "3e1a68d4d473e90dc1aacdea8ae8920a24fa96cb",
+            "path": "Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1.Q4_K_M.gguf",
+            "isolated_cache": true,
+            "huggingface_hub": "2.7.0",
+            "hf_xet": "1.8.2",
+            "worker_s": 14.83886490000441,
+            "elapsed_s": 15.103298399997584
+          }
+        ],
+        "error": null
+      },
+      "stage_leftovers": [],
+      "independent_sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf"
+    },
+    {
+      "pair": "llama",
+      "case": "B-cold",
+      "mbps": null,
+      "transport": "hub",
+      "verified": true,
+      "threads": 8,
+      "started_at": 1797443107.4302099,
+      "isolated_transfer_cache": true,
+      "result": {
+        "selected_path": "patch",
+        "wire_bytes": 2058147058,
+        "wasted_bytes": 0,
+        "patch_bytes": 2057665852,
+        "target_bytes": 6596011424,
+        "timings_s": {
+          "manifest": 4.1200000850949436e-05,
+          "lock": 0.00010379999730503187,
+          "cache_lookup": 0.0001852000059443526,
+          "preflight": 0.0024280000070575625,
+          "base_lookup": 3.8252615999954287,
+          "patch_fetch": 41.27134179999848,
+          "patch_verify": 1.6479872999989311,
+          "apply": 25.704512199998135,
+          "output_verify": 5.431366600001638,
+          "publish": 0.00047419999464182183,
+          "cleanup": 0.12484170000243466,
+          "resolve": 4.1200000850949436e-05,
+          "base_lookup_hash": 3.825446800001373,
+          "download": 41.27134179999848,
+          "target_verify": 5.431366600001638,
+          "total_wall": 78.01059320000059,
+          "total": 78.01059320000059
+        },
+        "cpu_time_s": 159.765625,
+        "cpu_source": "process_time+GetProcessTimes",
+        "peak_rss_mib": 1344.8828125,
+        "peak_commit_mib": 1721.5625,
+        "peak_temp_disk_bytes": 8653677276,
+        "cache_state": "local_base",
+        "target_sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587",
+        "verified": true,
+        "fallback_reason": null,
+        "wasted_time_s": 0.0,
+        "network_s": 41.271319399995264,
+        "apply_calls": 1,
+        "base_digest_reused": false,
+        "wire_source": "hf_xet.total_transfer_bytes_completed",
+        "transfers": [
+          {
+            "kind": "patch",
+            "backend": "hf_xet",
+            "wire_bytes": 2058147058,
+            "wire_source": "hf_xet.total_transfer_bytes_completed",
+            "repo": "umsuitday/gguf-delta-pilot-private",
+            "commit": "b04a20faee369190232d286f608c71d7095d06f9",
+            "path": "llama.gdelta",
+            "isolated_cache": true,
+            "huggingface_hub": "2.7.0",
+            "hf_xet": "1.8.2",
+            "worker_s": 41.11541230000148,
+            "elapsed_s": 41.271319399995264
+          }
+        ],
+        "error": null
+      },
+      "stage_leftovers": [],
+      "independent_sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587"
+    },
+    {
+      "pair": "llama",
+      "case": "E-corrupt",
+      "mbps": null,
+      "transport": "hub",
+      "verified": true,
+      "injection": "local bit flip after real transfer; extra private copy included",
+      "threads": 8,
+      "started_at": 1797443189.8195713,
+      "isolated_transfer_cache": true,
+      "result": {
+        "selected_path": "full",
+        "wire_bytes": 8648456147,
+        "wasted_bytes": 2058147058,
+        "patch_bytes": 2057665852,
+        "target_bytes": 6596011424,
+        "timings_s": {
+          "manifest": 4.0599996282253414e-05,
+          "lock": 9.639999916544184e-05,
+          "cache_lookup": 0.00018529999942984432,
+          "preflight": 0.002729799998633098,
+          "base_lookup": 3.829267000000982,
+          "patch_fetch": 47.09611250000307,
+          "patch_verify": 2.1587497999935295,
+          "cleanup": 0.6112360000042827,
+          "full_fetch": 116.82212670000445,
+          "output_verify": 5.170509199997468,
+          "publish": 0.1558777000027476,
+          "resolve": 4.0599996282253414e-05,
+          "base_lookup_hash": 3.829452300000412,
+          "download": 163.91823920000752,
+          "apply": 0.0,
+          "target_verify": 5.170509199997468,
+          "total_wall": 175.84979079999903,
+          "total": 175.84979079999903
+        },
+        "cpu_time_s": 41.734375,
+        "cpu_source": "process_time+GetProcessTimes",
+        "peak_rss_mib": 1929.34765625,
+        "peak_commit_mib": 1958.765625,
+        "peak_temp_disk_bytes": 6596231812,
+        "cache_state": "local_base",
+        "target_sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587",
+        "verified": true,
+        "fallback_reason": "patch_hash_mismatch",
+        "wasted_time_s": 53.69621580000239,
+        "network_s": 163.02778879999096,
+        "apply_calls": 0,
+        "base_digest_reused": false,
+        "wire_source": "hf_xet.total_transfer_bytes_completed",
+        "transfers": [
+          {
+            "kind": "patch",
+            "backend": "hf_xet",
+            "wire_bytes": 2058147058,
+            "wire_source": "hf_xet.total_transfer_bytes_completed",
+            "repo": "umsuitday/gguf-delta-pilot-private",
+            "commit": "b04a20faee369190232d286f608c71d7095d06f9",
+            "path": "llama.gdelta",
+            "isolated_cache": true,
+            "huggingface_hub": "2.7.0",
+            "hf_xet": "1.8.2",
+            "worker_s": 46.030942800003686,
+            "elapsed_s": 46.20568999999523
+          },
+          {
+            "kind": "full",
+            "backend": "hf_xet",
+            "wire_bytes": 6590309089,
+            "wire_source": "hf_xet.total_transfer_bytes_completed",
+            "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+            "commit": "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+            "path": "Meta-Llama-3.1-8B-Instruct-Q6_K.gguf",
+            "isolated_cache": true,
+            "huggingface_hub": "2.7.0",
+            "hf_xet": "1.8.2",
+            "worker_s": 116.67134259999875,
+            "elapsed_s": 116.82209879999573
+          }
+        ],
+        "error": null
+      },
+      "stage_leftovers": [],
+      "independent_sha256": "33981adf6bae52c503fb5c24f72539010632f7ed290a56c1315a8cd50adca587"
+    }
+  ],
+  "failures": [],
+  "economic_model": [],
+  "modeled_xet_full_vs_http_patch": [],
+  "scope": "Xet counters are client data, not TLS/packet capture. Local HTTP counts are bodies.",
+  "updated_at": 1797443369.9037302
+}

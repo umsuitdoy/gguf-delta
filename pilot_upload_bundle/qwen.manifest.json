@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "codec": "gguf-delta",
+  "wire_format": "GDL2-v2",
+  "target": {
+    "path": "Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1.Q4_K_M.gguf",
+    "repo": "mradermacher/Josiefied-Qwen2.5-0.5B-Instruct-abliterated-v1-GGUF",
+    "commit": "3e1a68d4d473e90dc1aacdea8ae8920a24fa96cb",
+    "size_bytes": 491402624,
+    "sha256": "fe5f53c305323a2e68ad7a2e1f5e593e5ddae3d2d569a0f94662d48e59442dcf"
+  },
+  "patches": [
+    {
+      "base": {
+        "path": "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+        "repo": "bartowski/Qwen2.5-0.5B-Instruct-GGUF",
+        "commit": "41ba88dbac95fed2528c92514c131d73eb5a174b",
+        "size_bytes": 397808192,
+        "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653"
+      },
+      "patch": {
+        "path": "qwen.gdelta",
+        "size_bytes": 42698269,
+        "sha256": "b7913fd52a536e3d11401833b35345c75fa9a00efe2778f260689c5ed666e101"
+      }
+    }
+  ]
+}
