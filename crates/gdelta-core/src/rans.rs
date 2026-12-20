@@ -164,7 +164,25 @@ pub(crate) struct StripeDecoder<'a> {
     processed: usize,
 }
 
-impl StripeDecoder<'_> {
+impl<'a> StripeDecoder<'a> {
+    fn new(body: &'a [u8], lut: &'a [u32], mask: u64, seen: u64) -> Self {
+        Self {
+            state: std::array::from_fn(|j| le32(&body[4 * j..])),
+            refill: &body[16..],
+            lut,
+            mask,
+            seen,
+            processed: 0,
+        }
+    }
+
+    fn finish(self, expected: usize) -> Result<u64> {
+        if self.processed != expected || !self.refill.is_empty() || self.state != [L; 4] {
+            return Err(Format("incomplete rANS stripe"));
+        }
+        Ok(self.seen)
+    }
+
     #[inline(always)]
     fn pop(&mut self, lane: usize, r: u8) -> Result<u8> {
         let bit = 1u64.wrapping_shl(u32::from(r));
@@ -242,26 +260,100 @@ pub(crate) fn visit_stripes(
     for (i, d) in m.directory.as_chunks::<4>().0.iter().enumerate() {
         let (s, rest) = body.split_at(le32(d) as usize);
         body = rest;
-        let mut state = StripeDecoder {
-            state: std::array::from_fn(|j| le32(&s[4 * j..])),
-            refill: &s[16..],
-            lut,
-            mask: m.mask,
-            seen,
-            processed: 0,
-        };
+        let mut state = StripeDecoder::new(s, lut, m.mask, seen);
         let start = i * m.stripe;
         let end = (start + m.stripe).min(n);
         consume(start, end, &mut state)?;
-        if state.processed != end - start || !state.refill.is_empty() || state.state != [L; 4] {
-            return Err(Format("incomplete rANS stripe"));
-        }
-        seen = state.seen;
+        seen = state.finish(end - start)?;
     }
     if seen != m.mask {
         return Err(Format("unused rANS context"));
     }
     Ok(())
+}
+
+/// Read an interleaved stream in batches that do not cross a stripe boundary.
+/// Like the stripe visitor, this requires exact stream consumption and use of
+/// the declared context set.
+pub(crate) struct Chunks<'a> {
+    directory: &'a [u8],
+    body: &'a [u8],
+    lut: &'a [u32],
+    mask: u64,
+    seen: u64,
+    stripe: usize,
+    left: usize,
+    current: Option<(usize, StripeDecoder<'a>)>,
+}
+
+impl<'a> Chunks<'a> {
+    pub(crate) fn new(
+        data: &'a [u8],
+        n: usize,
+        k: usize,
+        rows: usize,
+        lut: &'a mut [u32],
+    ) -> Result<Self> {
+        if rows > MAX_ROWS || lut.len() < rows * F {
+            return Err(Format("short rANS lookup table"));
+        }
+        let m = parse_inner(data, n, k, rows, Some(lut))?;
+        Ok(Self {
+            directory: m.directory,
+            body: m.body,
+            lut,
+            mask: m.mask,
+            seen: 0,
+            stripe: m.stripe,
+            left: n,
+            current: None,
+        })
+    }
+
+    pub(crate) fn read(&mut self, ctx: &[u8], out: &mut [u8]) -> Result<()> {
+        if out.is_empty() || out.len() > self.left {
+            return Err(Format("rANS chunk outside stream"));
+        }
+        if self.current.is_none() {
+            let (d, rest) = self
+                .directory
+                .split_first_chunk::<4>()
+                .ok_or(Format("missing rANS stripe"))?;
+            self.directory = rest;
+            // parse_inner has already checked every stripe extent.
+            let (body, rest) = self.body.split_at(le32(d) as usize);
+            self.body = rest;
+            self.current = Some((
+                self.left.min(self.stripe),
+                StripeDecoder::new(body, self.lut, self.mask, self.seen),
+            ));
+        }
+        let (len, state) = self.current.as_mut().ok_or(Format("missing rANS stripe"))?;
+        if out.len() > *len - state.processed {
+            return Err(Format("rANS chunk crosses stripe"));
+        }
+        state.chunk(ctx, out)?;
+        self.left -= out.len();
+        if state.processed == *len {
+            let (len, state) = self.current.take().ok_or(Format("missing rANS stripe"))?;
+            self.seen = state.finish(len)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> Result<()> {
+        if self.left != 0
+            || self.current.is_some()
+            || !self.directory.is_empty()
+            || !self.body.is_empty()
+        {
+            return Err(Format("incomplete rANS stream"));
+        }
+        if self.seen != self.mask {
+            return Err(Format("unused rANS context"));
+        }
+        Ok(())
+    }
 }
 
 pub fn decode(

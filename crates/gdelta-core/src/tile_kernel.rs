@@ -9,7 +9,7 @@ use crate::{
     numeric::{ahalf, bad, decode_zigmod, half, key, ratio, rnd, unkey, word},
     quant::{self, spec, Fit, Grid},
     rans::{self, StripeDecoder},
-    wire::{TypeInfo, MAXE},
+    wire::{QuantView, TypeInfo, MAXE},
     GdeltaError::Format,
     Result,
 };
@@ -253,8 +253,7 @@ pub fn head_predict(
                     *symbol = value as u8;
                 }
                 *class = if t == 14 {
-                    let m = value.abs();
-                    u8::from(m >= 16) + u8::from(m >= 32) + u8::from(m >= 64)
+                    q6_sub_context(value as i8)
                 } else if sm == 3 {
                     d as u8 + u8::from(word(&b[d..]) != word(&dst[d..]))
                 } else {
@@ -265,6 +264,12 @@ pub fn head_predict(
         i += count;
     }
     Ok(())
+}
+
+#[inline]
+fn q6_sub_context(value: i8) -> u8 {
+    let m = value.unsigned_abs();
+    u8::from(m >= 16) + u8::from(m >= 32) + u8::from(m >= 64)
 }
 
 /// Stage two: invert logical subscale deltas, packing only after validation.
@@ -282,25 +287,37 @@ pub fn head_restore(t: u8, n: usize, hm: u8, h: &mut [u8], p: &[u8], v: &[u8]) -
     {
         return Err(Format("invalid subscale stream dimensions"));
     }
-    let mask = if t == 14 { 255 } else { 63 };
     for ((dst, pred), delta) in h
         .chunks_exact_mut(z.hs)
         .zip(p.as_chunks::<16>().0)
         .zip(v.as_chunks::<16>().0)
     {
-        let mut q = [0; 16];
-        for j in 0..16 {
-            if pred[j] > mask || delta[j] > mask {
-                return Err(Format("subscale outside alphabet"));
-            }
-            q[j] = if sm == 0 {
-                delta[j]
-            } else {
-                decode_zigmod(u16::from(delta[j]), u16::from(pred[j]), u16::from(mask)) as u8
-            };
-        }
-        quant::store_sub(t, &q, dst);
+        restore_sub_block(t, sm, dst, pred, delta)?;
     }
+    Ok(())
+}
+
+#[inline]
+fn restore_sub_block(
+    t: u8,
+    sm: u8,
+    dst: &mut [u8],
+    pred: &[u8; 16],
+    delta: &[u8; 16],
+) -> Result<()> {
+    let mask = if t == 14 { 255 } else { 63 };
+    let mut q = [0; 16];
+    for j in 0..16 {
+        if pred[j] > mask || delta[j] > mask {
+            return Err(Format("subscale outside alphabet"));
+        }
+        q[j] = if sm == 0 {
+            delta[j]
+        } else {
+            decode_zigmod(u16::from(delta[j]), u16::from(pred[j]), u16::from(mask)) as u8
+        };
+    }
+    quant::store_sub(t, &q, dst);
     Ok(())
 }
 
@@ -519,44 +536,115 @@ impl Tile<'_> {
         work: &mut Scratch,
     ) -> Result<()> {
         let z = self.z;
-        let max = (z.k - 1) as u8;
         while i < end {
             let count = self.chunk(i, end);
             self.predict(i, &mut work.x[..count], &mut work.gb);
             let range = i / z.block..(i + count) / z.block;
             let h = &headers[range.start * z.hs..range.end * z.hs];
-            for (head, g) in h
-                .chunks_exact(z.hs)
-                .zip(work.gt.chunks_exact_mut(z.block / 16))
-            {
-                quant::grid_block(self.t, head, g);
-            }
-            work.coords(count, rm, max);
-            let codes = &mut work.q[..count];
-            if let Some(d) = ans.as_deref_mut() {
-                d.chunk(&work.ctx[..count], codes)?;
-            } else {
-                let ranks = &raw[i..i + count];
-                if ranks.iter().any(|&r| r > max) {
-                    return Err(Format("rank outside alphabet"));
-                }
-                codes.copy_from_slice(ranks);
-            }
-            for (j, v) in codes.iter_mut().enumerate() {
-                *v = inverse(*v, work.h[j], work.sign[j], max);
-            }
-            let out = &mut target[range.start * z.stride..range.end * z.stride];
-            for ((head, q), dst) in h
-                .chunks_exact(z.hs)
-                .zip(codes.chunks_exact(z.block))
-                .zip(out.chunks_exact_mut(z.stride))
-            {
-                quant::pack_block(self.t, head, q, dst);
-            }
+            self.restore_chunk(rm, i, count, h, raw, ans.as_deref_mut(), target, work)?;
             i += count;
         }
         Ok(())
     }
+
+    #[inline]
+    fn restore_chunk(
+        &self,
+        rm: u8,
+        i: usize,
+        count: usize,
+        h: &[u8],
+        raw: &[u8],
+        ans: Option<&mut StripeDecoder<'_>>,
+        target: &mut [u8],
+        work: &mut Scratch,
+    ) -> Result<()> {
+        let z = self.z;
+        let max = (z.k - 1) as u8;
+        for (head, g) in h
+            .chunks_exact(z.hs)
+            .zip(work.gt.chunks_exact_mut(z.block / 16))
+        {
+            quant::grid_block(self.t, head, g);
+        }
+        work.coords(count, rm, max);
+        let codes = &mut work.q[..count];
+        if let Some(d) = ans {
+            d.chunk(&work.ctx[..count], codes)?;
+        } else {
+            let ranks = &raw[i..i + count];
+            if ranks.iter().any(|&r| r > max) {
+                return Err(Format("rank outside alphabet"));
+            }
+            codes.copy_from_slice(ranks);
+        }
+        for (j, v) in codes.iter_mut().enumerate() {
+            *v = inverse(*v, work.h[j], work.sign[j], max);
+        }
+        let range = i / z.block..(i + count) / z.block;
+        let out = &mut target[range.start * z.stride..range.end * z.stride];
+        for ((head, q), dst) in h
+            .chunks_exact(z.hs)
+            .zip(codes.chunks_exact(z.block))
+            .zip(out.chunks_exact_mut(z.stride))
+        {
+            quant::pack_block(self.t, head, q, dst);
+        }
+        Ok(())
+    }
+}
+
+pub(crate) const Q6_FITTING_HEADER_MODE: u8 = 2 | (1 << 2) | (4 << 4) | 128;
+pub(crate) const Q6_SUB_LUT_LEN: usize = 4 * 4096;
+
+/// Common Q6_K path: fit each block once, then use the same prediction to
+/// reconstruct both its true header and its weights. The half planes are
+/// already decoded; the independent subscale stream consumes 16 symbols for
+/// every 256 rank symbols. Every block stays inside both current stripes.
+pub(crate) fn decode_fitting_q6(
+    q: &QuantView<'_>,
+    base: &[u8],
+    side: &[u8],
+    half_planes: &[u8],
+    rank_lut: &mut [u32],
+    sub_lut: &mut [u32],
+    target: &mut [u8],
+) -> Result<()> {
+    let rows = check_rm(q.rm)?;
+    let a = Tile::new(q.bt, q.t, q.wm, q.n, q.width as usize, base, side)?;
+    let z = a.z;
+    if q.t != 14
+        || q.hm != Q6_FITTING_HEADER_MODE
+        || q.rm & 8 == 0
+        || q.blocks != q.n / z.block
+        || half_planes.len() != 2 * q.blocks
+        || target.len() != q.blocks * z.stride
+    {
+        return Err(Format("invalid fitting Q6_K tile"));
+    }
+
+    let mut sub = rans::Chunks::new(q.h2, 16 * q.blocks, 256, 4, sub_lut)?;
+    let mut work = Scratch::new();
+    rans::visit_stripes(q.ranks, q.n, z.k, rows, rank_lut, |start, end, ranks| {
+        for i in (start..end).step_by(256) {
+            a.predict(i, &mut work.x, &mut work.gb);
+            let fit = Fit::new(q.t, &work.x);
+            let block = i / 256;
+            let raw = u16::from_le_bytes([half_planes[block], half_planes[block + q.blocks]]);
+            let truth = unkey(decode_zigmod(raw, key(word(&fit.h[16..])), u16::MAX));
+            let mut header = [0; 18];
+            header[16..].copy_from_slice(&truth.to_le_bytes());
+            let mut pred = [0; 16];
+            fit.subscales(q.t, Some(&header), &mut pred);
+            let ctx = pred.map(|v| q6_sub_context(v as i8));
+            let mut delta = [0; 16];
+            sub.read(&ctx, &mut delta)?;
+            restore_sub_block(q.t, 4, &mut header, &pred, &delta)?;
+            a.restore_chunk(q.rm, i, 256, &header, &[], Some(ranks), target, &mut work)?;
+        }
+        Ok(())
+    })?;
+    sub.finish()
 }
 
 /// Fused decode. Headers must already be physically reconstructed. For

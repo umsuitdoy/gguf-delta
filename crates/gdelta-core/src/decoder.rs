@@ -6,7 +6,10 @@ use self::metadata::Ledger;
 use crate::io::{file_sha256, read_at, reject_alias, reopen, StagedFile, BUF_SIZE};
 use crate::rans;
 use crate::sha256::Sha256;
-use crate::tile_kernel::{decode_tile, head_predict, head_restore};
+use crate::tile_kernel::{
+    decode_fitting_q6, decode_tile, head_predict, head_restore, Q6_FITTING_HEADER_MODE,
+    Q6_SUB_LUT_LEN,
+};
 use crate::wire::{
     account_envelope, is_zstd, parse_envelope, parse_quant, parse_record, type_info, validate_side,
     QuantView, Record, BARE, BARE_LIMIT, COPY, DELTA, ENV_SIZE, MAXB, MAXE, QUANT, RAW, REC_SIZE,
@@ -95,7 +98,7 @@ impl Job {
 }
 
 // With the associated Job: 12 MiB payload/base/output, 2 MiB side and
-// ranks, <1 MiB header planes, 576 KiB entropy LUT, bounded single-shot
+// ranks, <1 MiB header planes, 640 KiB entropy LUTs, bounded single-shot
 // Zstd context. No per-record or per-stripe allocations.
 struct WorkerArena {
     base_buf: Vec<u8>,
@@ -153,7 +156,7 @@ impl WorkerArena {
             predictions: reserve(MAXE / 16)?,
             logical: reserve(MAXE / 8)?,
             contexts: reserve(MAXE / 8)?,
-            lut_buf: reserve(36 * 4096)?,
+            lut_buf: reserve(36 * 4096 + Q6_SUB_LUT_LEN)?,
             zstd: ZstdDecoderCtx::new()?,
         })
     }
@@ -210,6 +213,20 @@ impl WorkerArena {
         };
 
         let base = &self.base_buf[..r.bn as usize];
+        if q.t == 14 && q.hm == Q6_FITTING_HEADER_MODE && q.rm & 8 != 0 {
+            let rank_len = rank_rows(q.rm) * 4096;
+            let (rank_lut, sub_lut) =
+                scratch(&mut self.lut_buf, rank_len + Q6_SUB_LUT_LEN)?.split_at_mut(rank_len);
+            return decode_fitting_q6(
+                &q,
+                base,
+                side,
+                &self.logical[..half_n],
+                rank_lut,
+                sub_lut,
+                out,
+            );
+        }
         let width = q.width as usize;
         let headers = scratch(&mut self.hdr_buf, q.blocks * ty.hs)?;
         let pred = scratch(&mut self.predictions, sub_n)?;
@@ -744,6 +761,217 @@ mod tests {
         assert_eq!(admission(&opt, false).unwrap(), 1);
         opt.max_mem_mib = usize::MAX;
         assert!((1..=20).contains(&admission(&opt, true).unwrap()));
+    }
+
+    #[test]
+    fn fitting_q6_streams_match_generic_and_check_subscale_termination() {
+        use crate::numeric::{encode_zigmod, key, word};
+        use crate::quant::{pack_block, store_sub, Fit};
+        use crate::sha256::sha256;
+        use crate::tile_kernel::{predict, prepare_ranks};
+        use crate::wire::{pack_envelope, pack_quant, pack_record, Envelope, Quant};
+        use std::fs;
+
+        // 514 Q6_K blocks: 8224 subscales crossing the 8192-symbol
+        // boundary, and a separate set of rank stripes with a short tail.
+        const WIDTH: usize = 512;
+        const WEIGHTS: usize = (1 << 17) + WIDTH;
+        const BT: u8 = 12;
+        const T: u8 = 14;
+        const WM: u8 = 1;
+        const RM: u8 = 15;
+        let blocks = WEIGHTS / 256;
+        let (b, z) = (type_info(BT).unwrap(), type_info(T).unwrap());
+        let side = 0x3a00_u16.to_le_bytes();
+        let mut base = vec![0; blocks * b.stride];
+        let mut base_head = [0; 16];
+        base_head[..4].copy_from_slice(&[0, 0x38, 0, 0x34]);
+        store_sub(BT, &[2; 16], &mut base_head);
+        for (i, dst) in base.chunks_exact_mut(b.stride).enumerate() {
+            let codes = std::array::from_fn::<_, 256, _>(|j| ((i + 3 * j) % 16) as u8);
+            pack_block(BT, &base_head, &codes, dst);
+        }
+        let mut x = vec![0.0; WEIGHTS];
+        predict(BT, WM, WEIGHTS, WIDTH, &base, &side, &mut x).unwrap();
+        let mut half_bytes = vec![0; 2 * blocks];
+        let mut target = vec![0; blocks * z.stride];
+        for (i, (x, dst)) in x
+            .chunks_exact(256)
+            .zip(target.chunks_exact_mut(z.stride))
+            .enumerate()
+        {
+            let fit = Fit::new(T, x);
+            // Include raw nonfinites, signed zero and subnormals.
+            let halves = [0x3400, 0x7e55, 0x8000, 0x0001, 0x3c00, 0xfc00];
+            let truth: u16 = halves[i % halves.len()];
+            let diff = encode_zigmod(key(truth), key(word(&fit.h[16..])), u16::MAX);
+            let [lo, hi] = diff.to_le_bytes();
+            half_bytes[i] = lo;
+            half_bytes[i + blocks] = hi;
+            let mut head = [0; 18];
+            head[16..].copy_from_slice(&truth.to_le_bytes());
+            let subscales = std::array::from_fn::<_, 16, _>(|j| 1 + (j % 3) as u8);
+            store_sub(T, &subscales, &mut head);
+            let codes = std::array::from_fn::<_, 256, _>(|j| 32 + u8::from(j % 29 == 0));
+            pack_block(T, &head, &codes, dst);
+        }
+
+        let mut headers = vec![0; blocks * z.hs];
+        let mut predicted = vec![0; blocks * 16];
+        let mut contexts = vec![0; blocks * 16];
+        head_predict(
+            BT,
+            T,
+            WM,
+            WEIGHTS,
+            WIDTH,
+            &base,
+            &side,
+            Q6_FITTING_HEADER_MODE,
+            &half_bytes,
+            &mut headers,
+            &mut predicted,
+            &mut contexts,
+        )
+        .unwrap();
+        let delta: Vec<_> = predicted
+            .iter()
+            .enumerate()
+            .map(|(j, &p)| encode_zigmod(1 + (j % 16 % 3) as u16, u16::from(p), 255) as u8)
+            .collect();
+        let mut h1 = Vec::new();
+        let planes: Vec<_> = (0..2 * blocks).map(|j| (j / blocks) as u8).collect();
+        rans::encode(&half_bytes, &planes, 256, 2, 1 << 13, &mut h1).unwrap();
+        let mut h2 = Vec::new();
+        rans::encode(&delta, &contexts, 256, 4, 1 << 13, &mut h2).unwrap();
+
+        let mut symbols = vec![0; WEIGHTS];
+        let mut rank_ctx = vec![0; WEIGHTS];
+        prepare_ranks(
+            BT,
+            T,
+            WM,
+            RM,
+            WEIGHTS,
+            WIDTH,
+            &base,
+            &side,
+            &target,
+            &mut symbols,
+            &mut rank_ctx,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let mut body = Vec::new();
+        rans::encode(&symbols, &rank_ctx, z.k, rank_rows(RM), 1 << 13, &mut body).unwrap();
+
+        head_restore(
+            T,
+            WEIGHTS,
+            Q6_FITTING_HEADER_MODE,
+            &mut headers,
+            &predicted,
+            &delta,
+        )
+        .unwrap();
+        let mut generic = vec![0; target.len()];
+        let mut lut = vec![0; rank_rows(RM) * 4096];
+        decode_tile(
+            BT,
+            T,
+            WM,
+            RM,
+            WEIGHTS,
+            WIDTH,
+            &base,
+            &side,
+            &headers,
+            &body,
+            &mut lut,
+            &mut generic,
+        )
+        .unwrap();
+        assert_eq!(generic, target);
+
+        let make_patch = |h2: &[u8]| {
+            let mut payload = pack_quant(&Quant {
+                bt: BT,
+                t: T,
+                mode: WM,
+                hm: Q6_FITTING_HEADER_MODE,
+                rm: RM,
+                width: WIDTH as u32,
+                ns: side.len() as u32,
+                nh: (4 + h1.len() + h2.len()) as u32,
+            })
+            .to_vec();
+            payload.extend_from_slice(&side);
+            payload.extend_from_slice(&(h1.len() as u32).to_le_bytes());
+            payload.extend_from_slice(&h1);
+            payload.extend_from_slice(h2);
+            payload.extend_from_slice(&body);
+            assert!(payload.len() <= target.len());
+            let full_target = target.repeat(3);
+            let mut patch = pack_envelope(&Envelope {
+                kind: DELTA,
+                nb: base.len() as u64,
+                nt: full_target.len() as u64,
+                base_sha: sha256(&base),
+                target_sha: sha256(&full_target),
+            })
+            .to_vec();
+            for i in 0..3 {
+                patch.extend(pack_record(&Record {
+                    kind: QUANT,
+                    pos: (i * target.len()) as u64,
+                    nout: target.len() as u32,
+                    off: 0,
+                    bn: base.len() as u32,
+                    plen: payload.len() as u32,
+                }));
+                patch.extend_from_slice(&payload);
+            }
+            (patch, full_target)
+        };
+
+        let dir = std::env::temp_dir().join(format!("gdelta-fitting-q6-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (bp, pp, tp) = (dir.join("base"), dir.join("patch"), dir.join("target"));
+        let (patch, full_target) = make_patch(&h2);
+        fs::write(&bp, &base).unwrap();
+        fs::write(&pp, patch).unwrap();
+        for threads in [1, 4] {
+            let opt = ApplyOptions {
+                threads,
+                ..ApplyOptions::default()
+            };
+            let got = apply(&bp, &pp, &tp, &opt).unwrap();
+            assert_eq!(got.hm[usize::from(Q6_FITTING_HEADER_MODE)], 3);
+            assert!(got.target_verified && verify(&bp, &pp, &opt).unwrap().target_verified);
+            assert_eq!(fs::read(&tp).unwrap(), full_target);
+        }
+
+        // A structurally legal extra refill byte in the final subscale
+        // stripe must be rejected at decode, not hidden by interleaving.
+        let end = usize::from(u16::from_le_bytes([h2[0], h2[1]]));
+        let len = u32::from_le_bytes(h2[end - 4..end].try_into().unwrap());
+        h2[end - 4..end].copy_from_slice(&(len + 1).to_le_bytes());
+        h2.push(0);
+        assert!(rans::parse(&h2, blocks * 16, 256, 4).is_ok());
+        fs::write(&pp, make_patch(&h2).0).unwrap();
+        let opt = ApplyOptions {
+            threads: 4,
+            ..ApplyOptions::default()
+        };
+        assert!(matches!(
+            apply(&bp, &pp, &tp, &opt),
+            Err(Format("incomplete rANS stripe"))
+        ));
+        assert_eq!(fs::read(&tp).unwrap(), full_target);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
