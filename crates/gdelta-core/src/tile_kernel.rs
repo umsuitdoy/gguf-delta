@@ -999,9 +999,96 @@ mod strict_coords_tests {
             }
         }
     }
+    #[cfg(target_os = "linux")]
     #[test]
-    fn avx512_coords_irregular_inputs_and_partial_chunks() {
-        if !crate::strict_x86::has_avx512_coords() {
+    #[ignore]
+    fn avx2_real_coords_kernel_gate() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        if !crate::strict_x86::has_avx2_coords() {
+            return;
+        }
+        let data =
+            std::fs::read(std::env::var_os("WIDER_COORDS_FIXTURE").expect("WIDER_COORDS_FIXTURE"))
+                .unwrap();
+        let mut input = &data[..];
+        let mut ws = vec![];
+        while let Some((&bt, rest)) = input.split_first() {
+            let z = spec(bt).unwrap();
+            let mut w = Scratch::new();
+            let gain = half(rest);
+            let b = &rest[2..2 + z.stride];
+            let t = &rest[2 + z.stride..2 + z.stride + 210];
+            quant::dequant_blocks(bt, &z, b, &mut w.gb, &mut w.x);
+            for x in &mut w.x {
+                *x *= gain;
+            }
+            quant::grid_block(14, quant::header(14, t, 18), &mut w.gt);
+            input = &rest[2 + z.stride + 210..];
+            // Every lane first agrees with baseline, independent scalar.
+            for rm in [0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 15] {
+                w.coords_core(256, rm, 63);
+                let expected = (w.h, w.sign, w.ctx);
+                crate::strict_x86::coords_sse_test(&mut w, 256, rm, 63);
+                assert_eq!(expected, (w.h, w.sign, w.ctx));
+                crate::strict_x86::coords_avx2_test(&mut w, 256, rm, 63);
+                assert_eq!(expected, (w.h, w.sign, w.ctx));
+            }
+            ws.push(w);
+        }
+        assert_eq!(ws.len(), 168);
+        // The two subsets remain separate to catch different grid statistics.
+        // Elapse no other model or tests during this one test, pinned CPU.
+        for (name, start, end) in [("mixed", 0, 40), ("embedding", 40, 168)] {
+            let count = end - start;
+            let reps = 32768_usize.div_ceil(count);
+            // A round consists of >=8.38M lane coordinates, no I/O.
+            let run = |wide: bool, works: &mut [Scratch]| {
+                let start = Instant::now();
+                let cpu = crate::strict_x86::kernel_cpu_time();
+                if wide {
+                    for _ in 0..reps {
+                        for w in &mut *works {
+                            crate::strict_x86::coords_avx2_test(black_box(w), 256, 15, 63);
+                        }
+                    }
+                } else {
+                    for _ in 0..reps {
+                        for w in &mut *works {
+                            crate::strict_x86::coords_sse_test(black_box(w), 256, 15, 63);
+                        }
+                    }
+                }
+                black_box(works);
+                (
+                    crate::strict_x86::kernel_cpu_time() - cpu,
+                    start.elapsed().as_secs_f64(),
+                )
+            };
+            let works = &mut ws[start..end];
+            black_box(run(false, works));
+            black_box(run(true, works));
+            for i in 0..7 {
+                let (a, b) = if i % 2 == 0 {
+                    (run(false, works), run(true, works))
+                } else {
+                    let b = run(true, works);
+                    (run(false, works), b)
+                };
+                println!(
+                    "AVX2_COORDS,{name},{i},{},a_cpu={:.9},b_cpu={:.9},a_wall={:.9},b_wall={:.9}",
+                    count * 256 * reps,
+                    a.0,
+                    b.0,
+                    a.1,
+                    b.1
+                );
+            }
+        }
+    }
+    #[test]
+    fn wide_coords_irregular_inputs_and_partial_chunks() {
+        if !std::is_x86_feature_detected!("sse4.1") {
             return;
         }
         // The real internal quantized input domain is finite and dyadic.
@@ -1062,13 +1149,24 @@ mod strict_coords_tests {
                             (work.h, work.sign, work.ctx),
                             "SSE n={n}, rm={rm}, max={max}, case={case}"
                         );
-                        reset(&mut work);
-                        crate::strict_x86::coords_wide_test(&mut work, n, rm, max);
-                        assert_eq!(
-                            expected,
-                            (work.h, work.sign, work.ctx),
-                            "wide n={n}, rm={rm}, max={max}, case={case}"
-                        );
+                        if crate::strict_x86::has_avx512_coords() {
+                            reset(&mut work);
+                            crate::strict_x86::coords_wide_test(&mut work, n, rm, max);
+                            assert_eq!(
+                                expected,
+                                (work.h, work.sign, work.ctx),
+                                "AVX512 n={n}, rm={rm}, max={max}, case={case}"
+                            );
+                        }
+                        if crate::strict_x86::has_avx2_coords() {
+                            reset(&mut work);
+                            crate::strict_x86::coords_avx2_test(&mut work, n, rm, max);
+                            assert_eq!(
+                                expected,
+                                (work.h, work.sign, work.ctx),
+                                "AVX2 n={n}, rm={rm}, max={max}, case={case}"
+                            );
+                        }
                         reset(&mut work);
                         work.coords(n, rm, max);
                         assert_eq!(
@@ -1129,6 +1227,17 @@ mod strict_coords_tests {
                             expected,
                             (work.h, work.sign, work.ctx),
                             "wide rm={rm}, max={max}, case={case}"
+                        );
+                    }
+                    if crate::strict_x86::has_avx2_coords() {
+                        work.h.fill(255);
+                        work.sign.fill(127);
+                        work.ctx.fill(255);
+                        crate::strict_x86::coords_avx2_test(&mut work, 256, rm, max);
+                        assert_eq!(
+                            expected,
+                            (work.h, work.sign, work.ctx),
+                            "AVX2 rm={rm}, max={max}, case={case}"
                         );
                     }
                 }

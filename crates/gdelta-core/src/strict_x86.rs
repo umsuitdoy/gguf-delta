@@ -12,6 +12,11 @@ pub(crate) fn coords(work: &mut Scratch, n: usize, rm: u8, max: u8) -> bool {
         unsafe { coords_avx512(work, n, rm, max) };
         return true;
     }
+    if has_avx2_coords() {
+        // SAFETY: AVX2 and every compiler-implied extension are checked.
+        unsafe { coords_avx2(work, n, rm, max) };
+        return true;
+    }
     if !std::is_x86_feature_detected!("sse4.1") {
         return false;
     }
@@ -41,6 +46,120 @@ pub(crate) fn has_avx512_coords() -> bool {
         && std::is_x86_feature_detected!("sse4.1")
         && std::is_x86_feature_detected!("ssse3")
         && std::is_x86_feature_detected!("sse3")
+}
+
+#[inline]
+pub(crate) fn has_avx2_coords() -> bool {
+    // rustc +avx2 on stock Linux/MSVC x86_64 implies these extensions.
+    // Unlike AVX512, this leaf does not need F16C or FMA.
+    std::is_x86_feature_detected!("avx2")
+        && std::is_x86_feature_detected!("avx")
+        && std::is_x86_feature_detected!("sse4.2")
+        && std::is_x86_feature_detected!("sse4.1")
+        && std::is_x86_feature_detected!("ssse3")
+        && std::is_x86_feature_detected!("sse3")
+}
+
+#[cfg(test)]
+#[inline]
+pub(crate) fn coords_avx2_test(work: &mut Scratch, n: usize, rm: u8, max: u8) {
+    assert!(has_avx2_coords());
+    unsafe { coords_avx2(work, n, rm, max) };
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn low_bytes4(x: __m128i) -> [u8; 4] {
+    // Four i32 entries -> their low bytes. All legitimate centers/context
+    // fit in one u8; signed -1 gives 0xff. A NaN conversion's sentinel
+    // INT32_MIN has low byte zero, as does the old Rust NaN-to-u8 cast.
+    let order = _mm_setr_epi8(0, 4, 8, 12, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+    _mm_cvtsi128_si32(_mm_shuffle_epi8(x, order)).to_le_bytes()
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn duplicated_lane_bytes(x: __m256i) -> [u8; 4] {
+    // Each f64 comparison produces a 64-bit mask, i.e. two identical
+    // i32 lanes. Count in i32 duplicates, then collect one copy per lane.
+    let order = _mm256_setr_epi32(0, 2, 4, 6, 0, 0, 0, 0);
+    low_bytes4(_mm256_castsi256_si128(_mm256_permutevar8x32_epi32(
+        x, order,
+    )))
+}
+
+#[target_feature(enable = "avx2")]
+fn coords_avx2(work: &mut Scratch, n: usize, rm: u8, max: u8) {
+    work.coords_grouped(n, rm, max, |x, st, at, rm, max, scale, h, s, c| {
+        // SAFETY: the outer target-feature leaf is runtime-guarded;
+        // all inputs are disjoint 16-lane groups, offsets 0,4,8,12
+        // permit full unaligned four-double loads within their arrays.
+        unsafe {
+            let zero = _mm256_setzero_pd();
+            let high = _mm256_set1_pd(f64::from(max));
+            let bias = _mm256_set1_pd(at);
+            let step = _mm256_set1_pd(st);
+            let one = _mm256_set1_epi32(1);
+            let fone = _mm256_set1_pd(1.0);
+            let context_base = if rm & 1 == 0 {
+                scale
+            } else if rm & 4 != 0 {
+                9 * scale
+            } else {
+                5 * scale
+            };
+            let init = _mm256_set1_epi32(i32::from(context_base));
+            for i in [0, 4, 8, 12] {
+                // Preserve order of separate f64 subtraction and division.
+                // Clamp order returns the same u on equality / NaN.
+                let u = _mm256_div_pd(
+                    _mm256_sub_pd(_mm256_loadu_pd(x.as_ptr().add(i)), bias),
+                    step,
+                );
+                let v = _mm256_min_pd(high, _mm256_max_pd(zero, u));
+                let center = _mm256_round_pd::<{ _MM_FROUND_TO_NEAREST_INT }>(v);
+                h[i..i + 4].copy_from_slice(&low_bytes4(_mm256_cvttpd_epi32(center)));
+                if rm & 1 == 0 {
+                    s[i..i + 4].fill(1);
+                    c[i..i + 4].fill(scale);
+                    continue;
+                }
+                let phi = _mm256_sub_pd(v, center);
+                let neg = _mm256_castpd_si256(_mm256_cmp_pd::<{ _CMP_LT_OQ }>(phi, zero));
+                // OR of comparison mask (-1 or 0) and +1 gives -1 or +1.
+                let signs = duplicated_lane_bytes(_mm256_or_si256(neg, one));
+                for j in 0..4 {
+                    s[i + j] = signs[j] as i8;
+                }
+                let clip = _mm256_cmp_pd::<{ _CMP_NEQ_UQ }>(u, v);
+                let y = _mm256_add_pd(
+                    _mm256_andnot_pd(_mm256_set1_pd(-0.0), phi),
+                    _mm256_and_pd(clip, fone),
+                );
+                let mut cnt = init;
+                macro_rules! count {
+                    ($v:literal,$cmp:ident) => {{
+                        let hit =
+                            _mm256_castpd_si256(_mm256_cmp_pd::<{ $cmp }>(y, _mm256_set1_pd($v)));
+                        // A true comparison is -1 in each duplicated i32
+                        // lane. Subtracting it increments the integer count.
+                        cnt = _mm256_sub_epi32(cnt, hit);
+                    }};
+                }
+                count!(0.20, _CMP_GE_OQ);
+                count!(0.35, _CMP_GE_OQ);
+                count!(0.45, _CMP_GE_OQ);
+                count!(0.50, _CMP_GT_OQ);
+                if rm & 4 != 0 {
+                    count!(0.10, _CMP_GE_OQ);
+                    count!(0.28, _CMP_GE_OQ);
+                    count!(0.40, _CMP_GE_OQ);
+                    count!(0.48, _CMP_GE_OQ);
+                }
+                c[i..i + 4].copy_from_slice(&duplicated_lane_bytes(cnt));
+            }
+        }
+    });
 }
 
 // Precise kernel-gate CPU clock, Linux x86_64 test only; no production dependency.
