@@ -287,3 +287,32 @@ pub(crate) fn subscales_q6(fit: &Fit, true_h: Option<&[u8]>, q: &mut [u8]) -> bo
 fn subscales_q6_sse41(fit: &Fit, true_h: Option<&[u8]>, q: &mut [u8]) {
     fit.subscales_core(14, true_h, q);
 }
+
+// Full-rank low-rank sketch projections have 20 independent accumulation
+// lanes. Give the existing strict fixed-size loop AVX-width registers only
+// on CPUs where OS and hardware support the instruction set.
+#[inline]
+pub(crate) fn project_ell20<const TRANSPOSE: bool>(
+    delta: &[f64],
+    width: usize,
+    q: &mut [f64],
+    z: &mut [f64],
+) -> bool {
+    if !std::is_x86_feature_detected!("avx") {
+        return false;
+    }
+    // SAFETY: AVX runtime detection above includes operating-system vector
+    // state support. The kernel uses the same checked safe-array operations.
+    unsafe { project_ell20_avx::<TRANSPOSE>(delta, width, q, z) };
+    true
+}
+
+#[target_feature(enable = "avx")]
+fn project_ell20_avx<const TRANSPOSE: bool>(
+    delta: &[f64],
+    width: usize,
+    q: &mut [f64],
+    z: &mut [f64],
+) {
+    crate::weight_fit::project_fixed::<TRANSPOSE, 20>(delta, width, q, z);
+}

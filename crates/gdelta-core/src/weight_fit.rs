@@ -259,7 +259,7 @@ fn orthogonalize(q: &mut [f64], ell: usize) {
 
 // Q = delta*Z or Z = delta^T*Q. A 128-column panel keeps the active part
 // of Z <= 20 KiB and each update streams a contiguous segment of delta.
-fn project<const TRANSPOSE: bool>(
+fn project_generic<const TRANSPOSE: bool>(
     delta: &[f64],
     width: usize,
     ell: usize,
@@ -285,6 +285,67 @@ fn project<const TRANSPOSE: bool>(
                 }
             }
         }
+    }
+}
+
+// The full-rank shortlist normally uses ell=20. Expose that fixed lane count
+// to LLVM and keep the output vector local for D*Z. Every lane still receives
+// the same products in exactly the same ascending source order as the generic
+// loop. There is no SIMD reduction, changed panel order, reassociation or FMA.
+#[inline(always)]
+pub(crate) fn project_fixed<const TRANSPOSE: bool, const E: usize>(
+    delta: &[f64],
+    width: usize,
+    q: &mut [f64],
+    z: &mut [f64],
+) {
+    if TRANSPOSE {
+        z.fill(0.);
+    } else {
+        q.fill(0.);
+    }
+    let (q, qrest) = q.as_chunks_mut::<E>();
+    let (z, zrest) = z.as_chunks_mut::<E>();
+    debug_assert!(qrest.is_empty() && zrest.is_empty());
+    for start in (0..width).step_by(128) {
+        let end = width.min(start + 128);
+        let panel = &mut z[start..end];
+        for (row, qi) in delta.chunks_exact(width).zip(q.iter_mut()) {
+            if TRANSPOSE {
+                let input = *qi;
+                for (&a, zj) in row[start..end].iter().zip(panel.iter_mut()) {
+                    for k in 0..E {
+                        zj[k] += a * input[k];
+                    }
+                }
+            } else {
+                let mut acc = *qi;
+                for (&a, zj) in row[start..end].iter().zip(panel.iter()) {
+                    for k in 0..E {
+                        acc[k] += a * zj[k];
+                    }
+                }
+                *qi = acc;
+            }
+        }
+    }
+}
+
+fn project<const TRANSPOSE: bool>(
+    delta: &[f64],
+    width: usize,
+    ell: usize,
+    q: &mut [f64],
+    z: &mut [f64],
+) {
+    if ell == 20 {
+        #[cfg(target_arch = "x86_64")]
+        if crate::strict_x86::project_ell20::<TRANSPOSE>(delta, width, q, z) {
+            return;
+        }
+        project_fixed::<TRANSPOSE, 20>(delta, width, q, z);
+    } else {
+        project_generic::<TRANSPOSE>(delta, width, ell, q, z);
     }
 }
 
@@ -532,6 +593,175 @@ pub fn weight_fit<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn projection_bits_equal(a: &[f64], b: &[f64]) {
+        assert_eq!(a.len(), b.len());
+        for (i, (&x, &y)) in a.iter().zip(b).enumerate() {
+            assert_eq!(x.to_bits(), y.to_bits(), "lane {i}: {x} != {y}");
+        }
+    }
+
+    fn input_matrix(n: usize, rng: &mut SketchRng) -> Vec<f64> {
+        (0..n)
+            .map(|i| match i % 251 {
+                0 => -0.0,
+                1 => f64::from_bits(1),
+                2 => -f64::from_bits(1),
+                _ => (rng.next() as i32) as f64 / 134217728.0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fixed_projection_is_bit_exact() {
+        let mut rng = SketchRng(0x6534_3521_5eab_42d3);
+        for (rows, width) in [
+            (1, 1),
+            (17, 127),
+            (33, 128),
+            (43, 129),
+            (96, 257),
+            (128, 1024),
+            (256, 4096),
+        ] {
+            let delta = input_matrix(rows * width, &mut rng);
+            let q0 = input_matrix(rows * MAX_ELL, &mut rng);
+            let z0 = input_matrix(width * MAX_ELL, &mut rng);
+            let (mut q, mut z) = (q0.clone(), z0.clone());
+            let (mut qd, mut zd) = (q0.clone(), z0.clone());
+            let (mut qr, mut zr) = (q0, z0);
+            project_fixed::<false, MAX_ELL>(&delta, width, &mut q, &mut z);
+            project_generic::<false>(&delta, width, MAX_ELL, &mut qr, &mut zr);
+            projection_bits_equal(&q, &qr);
+            projection_bits_equal(&z, &zr);
+            project::<false>(&delta, width, MAX_ELL, &mut qd, &mut zd);
+            projection_bits_equal(&qd, &qr);
+            projection_bits_equal(&zd, &zr);
+            project_fixed::<true, MAX_ELL>(&delta, width, &mut q, &mut z);
+            project_generic::<true>(&delta, width, MAX_ELL, &mut qr, &mut zr);
+            projection_bits_equal(&q, &qr);
+            projection_bits_equal(&z, &zr);
+            project::<true>(&delta, width, MAX_ELL, &mut qd, &mut zd);
+            projection_bits_equal(&qd, &qr);
+            projection_bits_equal(&zd, &zr);
+        }
+    }
+
+    #[test]
+    fn fixed_sketch_and_lowrank_side_match_generic() {
+        let rows = 96;
+        let width = 192;
+        let ell = MAX_ELL;
+        for rank in [1, 2, 4, 8, 16] {
+            let sign = |i: usize, k: usize| {
+                if (i & k).count_ones().is_multiple_of(2) {
+                    1.0
+                } else {
+                    -1.0
+                }
+            };
+            let delta = (0..rows)
+                .flat_map(|i| {
+                    (0..width).map(move |j| (0..rank).map(|k| sign(i, k) * sign(j, k)).sum())
+                })
+                .collect::<Vec<f64>>();
+            let (mut q, mut z) = (vec![0.; rows * ell], vec![0.; width * ell]);
+            let (mut qr, mut zr) = (q.clone(), z.clone());
+            let mut rng = SketchRng(0x4747_5546);
+            let mut rng_ref = SketchRng(rng.0);
+            let mut p = Projection {
+                q: &mut q,
+                z: &mut z,
+                ell,
+            };
+            p.sketch(&delta, width, &mut rng);
+            rng_ref.gaussian(&mut zr);
+            for _ in 0..2 {
+                project_generic::<false>(&delta, width, ell, &mut qr, &mut zr);
+                orthogonalize(&mut qr, ell);
+                project_generic::<true>(&delta, width, ell, &mut qr, &mut zr);
+            }
+            let pref = Projection {
+                q: &mut qr,
+                z: &mut zr,
+                ell,
+            };
+            projection_bits_equal(p.q, pref.q);
+            projection_bits_equal(p.z, pref.z);
+            assert_eq!(rng.0, rng_ref.0);
+            let (s, u) = diagonalize(p.z, ell);
+            let (sr, ur) = diagonalize(pref.z, ell);
+            let mut ids: [usize; MAX_ELL] = std::array::from_fn(|i| i);
+            ids.sort_unstable_by(|&a, &b| s[b][b].total_cmp(&s[a][a]).then(a.cmp(&b)));
+            for i in 0..ell {
+                projection_bits_equal(&s[i], &sr[i]);
+                projection_bits_equal(&u[i], &ur[i]);
+            }
+            let mut side = vec![0, 0x3c, rank as u8];
+            let mut reference = side.clone();
+            p.factors(&s, &u, &ids[..rank], &mut side);
+            pref.factors(&sr, &ur, &ids[..rank], &mut reference);
+            assert_eq!(side, reference);
+            assert_eq!(side.len(), 3 + 2 * rank * (rows + width));
+        }
+    }
+
+    #[test]
+    #[ignore = "isolated RAM timing only"]
+    fn fixed_projection_microbenchmark() {
+        use std::hint::black_box;
+        use std::time::{Duration, Instant};
+        #[cfg(target_arch = "x86_64")]
+        eprintln!("AVX={}", std::is_x86_feature_detected!("avx"));
+        let mut rng = SketchRng(0x7452_1533_2dce_1142);
+        for (rows, width) in [(1024, 1024), (512, 2048), (256, 4096)] {
+            let delta = input_matrix(rows * width, &mut rng);
+            let q0 = input_matrix(rows * MAX_ELL, &mut rng);
+            let z0 = input_matrix(width * MAX_ELL, &mut rng);
+            for trans in [false, true] {
+                let mut matrices: [(Vec<f64>, Vec<f64>); 3] =
+                    std::array::from_fn(|_| (q0.clone(), z0.clone()));
+                let mut times = [[Duration::ZERO; 7]; 3];
+                for rep in 0..8 {
+                    for which in [rep % 3, (rep + 1) % 3, (rep + 2) % 3] {
+                        let (q, z) = &mut matrices[which];
+                        let then = Instant::now();
+                        match (which, trans) {
+                            (0, false) => {
+                                project_generic::<false>(black_box(&delta), width, MAX_ELL, q, z)
+                            }
+                            (0, true) => {
+                                project_generic::<true>(black_box(&delta), width, MAX_ELL, q, z)
+                            }
+                            (1, false) => {
+                                project_fixed::<false, MAX_ELL>(black_box(&delta), width, q, z)
+                            }
+                            (1, true) => {
+                                project_fixed::<true, MAX_ELL>(black_box(&delta), width, q, z)
+                            }
+                            (2, false) => project::<false>(black_box(&delta), width, MAX_ELL, q, z),
+                            (2, true) => project::<true>(black_box(&delta), width, MAX_ELL, q, z),
+                            _ => unreachable!(),
+                        }
+                        black_box(&*q);
+                        black_box(&*z);
+                        let t = then.elapsed();
+                        if rep > 0 {
+                            times[which][rep - 1] = t;
+                        }
+                    }
+                    for i in 1..=2 {
+                        projection_bits_equal(&matrices[0].0, &matrices[i].0);
+                        projection_bits_equal(&matrices[0].1, &matrices[i].1);
+                    }
+                }
+                for t in &mut times {
+                    t.sort();
+                }
+                let [before, fixed, dispatch] = times.map(|t| t[3].as_secs_f64());
+                eprintln!("PROJ rows={rows} width={width} transpose={trans} generic_ms={:.3} fixed_ms={:.3} dispatch_ms={:.3} fixed_reduction_pct={:.2} dispatch_reduction_pct={:.2}",before*1000.,fixed*1000.,dispatch*1000.,(1.-fixed/before)*100.,(1.-dispatch/before)*100.);
+            }
+        }
+    }
 
     fn q8(rows: usize, width: usize, f: impl Fn(usize, usize) -> i8) -> Vec<u8> {
         let mut data = vec![];
