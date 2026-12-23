@@ -423,6 +423,26 @@ pub fn inverse(rank: u8, h: u8, s: i8, max: u8) -> u8 {
     }
 }
 
+/// Restore one vector-width group using byte arithmetic. All input codes
+/// and centers are <= max, the sign is +/-1, and max is a legal alphabet
+/// ceiling (15/31/63/255). The public scalar reference stays unchanged.
+#[inline]
+fn inverse16(q: &mut [u8; 16], h: &[u8; 16], s: &[i8; 16], max: u8) {
+    for i in 0..16 {
+        let (r, h) = (q[i], h[i]);
+        let opp = max - h;
+        // z is floor(r/2) for even ranks and -ceil(r/2) for odd ranks.
+        // If sign is +1, negate z before adding it to the center.
+        let z = (r >> 1) ^ (r & 1).wrapping_neg();
+        let negate = !(s[i] >> 7) as u8;
+        let near = h.wrapping_add((z ^ negate).wrapping_sub(negate));
+        // On the truncated side of the alphabet, the mirrored index is
+        // max-r. Since max is an all-ones bitmask, this is also max^r.
+        let far = if h < opp { r } else { max ^ r };
+        q[i] = if r <= 2 * h.min(opp) { near } else { far };
+    }
+}
+
 pub(crate) struct Scratch {
     x: [f64; 256],
     gb: [Grid; 16],
@@ -617,8 +637,19 @@ impl Tile<'_> {
             }
             codes.copy_from_slice(ranks);
         }
-        for (j, v) in codes.iter_mut().enumerate() {
-            *v = inverse(*v, work.h[j], work.sign[j], max);
+        // All legal GGUF quant blocks and chunk/row boundaries are
+        // multiples of 16. Iterate explicit groups so LLVM sees 16
+        // independent byte operations instead of scalar i32 branches.
+        let (qs, tail) = codes.as_chunks_mut::<16>();
+        if !tail.is_empty() {
+            return Err(Format("unaligned quant rank group"));
+        }
+        for ((q, h), s) in qs
+            .iter_mut()
+            .zip(work.h.as_chunks::<16>().0)
+            .zip(work.sign.as_chunks::<16>().0)
+        {
+            inverse16(q, h, s, max);
         }
         let range = i / z.block..(i + count) / z.block;
         let out = &mut target[range.start * z.stride..range.end * z.stride];
@@ -761,6 +792,68 @@ mod forward_byte_tests {
             let mut got = [0; 16];
             forward16(&mut got, &q, &h, &s, max);
             assert_eq!(got, want);
+        }
+    }
+}
+
+#[cfg(test)]
+mod inverse_byte_tests {
+    use super::*;
+    #[test]
+    fn inverse16_matches_scalar_on_every_legal_triple() {
+        for max in [15_u8, 31, 63, 255] {
+            for center in 0..=max {
+                for sign in [-1_i8, 1] {
+                    for start in (0..=max).step_by(16) {
+                        let mut q = std::array::from_fn(|i| start + i as u8);
+                        let want = q.map(|r| inverse(r, center, sign, max));
+                        inverse16(&mut q, &[center; 16], &[sign; 16], max);
+                        assert_eq!(
+                            q, want,
+                            "max={max} center={center} sign={sign} start={start}"
+                        );
+                    }
+                }
+            }
+            // Ensure signs and center indices remain lane-specific.
+            let mut q = std::array::from_fn(|i| ((13 * i + 5) as u8) & max);
+            let h = std::array::from_fn(|i| ((19 * i + 3) as u8) & max);
+            let s = std::array::from_fn(|i| if i % 3 == 0 { -1 } else { 1 });
+            let want = std::array::from_fn(|i| inverse(q[i], h[i], s[i], max));
+            inverse16(&mut q, &h, &s, max);
+            assert_eq!(q, want);
+        }
+    }
+
+    #[test]
+    fn invalid_raw_ranks_rejected_before_packing_each_type() {
+        // Q8 has exactly 256 possible codes, so all bytes are legal.
+        for t in [2, 3, 6, 7, 12, 13, 14] {
+            let z = spec(t).unwrap();
+            let base = vec![0; z.stride];
+            let head = vec![0; z.hs];
+            for idx in [0, 15, 16, z.block - 1] {
+                let mut raw = vec![0; z.block];
+                raw[idx] = (z.k - 1) as u8 + 1;
+                let mut out = vec![0x52; z.stride];
+                let err = decode_tile(
+                    t,
+                    t,
+                    0,
+                    0,
+                    z.block,
+                    z.block,
+                    &base,
+                    &[],
+                    &head,
+                    &raw,
+                    &mut [],
+                    &mut out,
+                )
+                .unwrap_err();
+                assert!(matches!(err, Format("rank outside alphabet")));
+                assert!(out.iter().all(|&b| b == 0x52));
+            }
         }
     }
 }
