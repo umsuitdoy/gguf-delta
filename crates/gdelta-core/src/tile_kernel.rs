@@ -345,7 +345,7 @@ fn scale_bin(rm: u8, sb: f64, st: f64) -> u8 {
     u8::from(r >= 0.75) + u8::from(r >= 1.5) + u8::from(r >= 3.0)
 }
 
-#[inline]
+#[inline(always)]
 fn from_u(rm: u8, max: u8, u: f64, scale: u8) -> (u8, i8, u8) {
     let v = u.clamp(0.0, f64::from(max));
     let h = v.round_ties_even();
@@ -405,7 +405,7 @@ pub fn inverse(rank: u8, h: u8, s: i8, max: u8) -> u8 {
     }
 }
 
-struct Scratch {
+pub(crate) struct Scratch {
     x: [f64; 256],
     gb: [Grid; 16],
     gt: [Grid; 16],
@@ -430,6 +430,16 @@ impl Scratch {
 
     #[inline]
     fn coords(&mut self, n: usize, rm: u8, max: u8) {
+        #[cfg(target_arch = "x86_64")]
+        if crate::strict_x86::coords(self, n, rm, max) {
+            return;
+        }
+        self.coords_core(n, rm, max);
+    }
+
+    // Single arithmetic source for the baseline and feature-specific codegen.
+    #[inline(always)]
+    pub(crate) fn coords_core(&mut self, n: usize, rm: u8, max: u8) {
         let x = self.x.as_chunks::<16>().0;
         let h = self.h.as_chunks_mut::<16>().0;
         let s = self.sign.as_chunks_mut::<16>().0;
@@ -678,5 +688,52 @@ pub fn decode_tile(
         a.restore(rm, 0, n, headers, body, None, target, &mut work)
     } else {
         Err(Format("invalid raw rank stream length"))
+    }
+}
+
+#[cfg(all(test, target_arch = "x86_64"))]
+mod strict_coords_tests {
+    use super::*;
+    #[test]
+    fn sse41_coords_is_scalar_exact() {
+        if !std::is_x86_feature_detected!("sse4.1") {
+            return;
+        }
+        let phases = [
+            0.0, -0.0, 0.10, 0.20, 0.28, 0.35, 0.40, 0.45, 0.48, 0.5, 1.0,
+        ];
+        let mut seed = 0xba12_3eba_u32;
+        for rm in [0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 15] {
+            for max in [15, 31, 63, 255] {
+                for case in 0..64 {
+                    let mut work = Scratch::new();
+                    for g in 0..16 {
+                        let step = [1.0, -1.0, 0.0, 0.00390625, -0.00390625][(g + case) % 5];
+                        let ratio = [0.0, 0.75, 1.5, 3.0, -2.0][(3 * g + case) % 5];
+                        let bias = if case % 2 == 0 { 0.0 } else { -32.0 * step };
+                        work.gt[g] = Grid { step, bias };
+                        work.gb[g] = Grid {
+                            step: step * ratio,
+                            bias: 0.0,
+                        };
+                        for j in 0..16 {
+                            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                            let o = phases[(j + case + g) % phases.len()];
+                            let center = f64::from(seed % (u32::from(max) + 2)) - 1.0;
+                            let v = center + (if j % 2 == 0 { o } else { -o });
+                            let bits = v.to_bits().wrapping_add_signed((case % 3) as i64 - 1);
+                            work.x[16 * g + j] = f64::from_bits(bits) * step + bias;
+                        }
+                    }
+                    work.coords_core(256, rm, max);
+                    let expected = (work.h, work.sign, work.ctx);
+                    work.h.fill(255);
+                    work.sign.fill(127);
+                    work.ctx.fill(255);
+                    assert!(crate::strict_x86::coords(&mut work, 256, rm, max));
+                    assert_eq!(expected, (work.h, work.sign, work.ctx));
+                }
+            }
+        }
     }
 }

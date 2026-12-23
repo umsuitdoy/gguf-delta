@@ -17,6 +17,8 @@ pub mod numeric;
 pub mod quant;
 pub mod rans;
 pub mod sha256;
+#[cfg(target_arch = "x86_64")]
+mod strict_x86;
 pub mod tile_kernel;
 pub mod weight_fit;
 pub mod wire;

@@ -374,6 +374,7 @@ fn cells(x: &[f64], levels: i32) -> (f64, f64) {
     }
 }
 
+#[inline(always)]
 fn q6_scale(x: &[f64]) -> f64 {
     let p = peak(x);
     let floor = p.abs() / 16.0;
@@ -398,6 +399,19 @@ pub(crate) struct Fit {
 
 impl Fit {
     pub(crate) fn new(t: u8, pred: &[f64]) -> Self {
+        #[cfg(target_arch = "x86_64")]
+        if t == 14 {
+            if let Some(fit) = crate::strict_x86::fit_q6(pred) {
+                return fit;
+            }
+        }
+        Self::new_core(t, pred)
+    }
+
+    // Use precisely the same f64 operations and pairwise reductions in both
+    // versions; the target feature only changes how rounding is lowered.
+    #[inline(always)]
+    pub(crate) fn new_core(t: u8, pred: &[f64]) -> Self {
         const BOUND: f64 = (1u64 << 60) as f64;
         let mut buf = [0.0; 256];
         let x = &mut buf[..pred.len()];
@@ -442,6 +456,15 @@ impl Fit {
     }
 
     pub(crate) fn subscales(&self, t: u8, true_h: Option<&[u8]>, q: &mut [u8]) {
+        #[cfg(target_arch = "x86_64")]
+        if t == 14 && crate::strict_x86::subscales_q6(self, true_h, q) {
+            return;
+        }
+        self.subscales_core(t, true_h, q);
+    }
+
+    #[inline(always)]
+    pub(crate) fn subscales_core(&self, t: u8, true_h: Option<&[u8]>, q: &mut [u8]) {
         let a = true_h.unwrap_or(&self.h);
         if t == 14 {
             let d = half(&a[16..]);
@@ -500,6 +523,73 @@ mod tests {
             let mut restored = vec![0; bytes.len()];
             join(t, &h, &q, &mut restored).unwrap();
             assert_eq!(restored, bytes);
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn sse41_q6_fit_is_scalar_exact() {
+        if !std::is_x86_feature_detected!("sse4.1") {
+            return;
+        }
+        let mut seed = 0x1234abcd_baddcafe_u64;
+        // Include inputs outside ordinary GGUF weight ranges, signed zero,
+        // NaN/Inf, subnormals, exact ties, and endpoints.
+        for case in 0..256 {
+            let x = std::array::from_fn::<_, 256, _>(|j| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                match case % 8 {
+                    0 => [
+                        0.0,
+                        -0.0,
+                        f64::NAN,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::from_bits(1),
+                        -f64::from_bits(1),
+                        1e100,
+                        -1e100,
+                    ][j % 9],
+                    1 => (j as f64 - 128.0) * 0.5,
+                    2 => -(j as f64) / 128.0,
+                    3 => f64::from_bits(seed),
+                    4 => f64::from((seed >> 32) as i32) * 1e-9,
+                    5 => -0.0,
+                    6 => f64::from((seed >> 48) as i16) * (1.0 / 4096.0),
+                    _ => (if j % 2 == 0 { 1.0 } else { -1.0 }) * 0.03125,
+                }
+            });
+            let scalar = Fit::new_core(14, &x);
+            let accelerated = crate::strict_x86::fit_q6(&x).unwrap();
+            assert_eq!(scalar.h, accelerated.h);
+            assert_eq!(scalar.s.map(f64::to_bits), accelerated.s.map(f64::to_bits));
+            assert_eq!(scalar.m.map(f64::to_bits), accelerated.m.map(f64::to_bits));
+            for anchor in [
+                None,
+                Some(0u16),
+                Some(0x8000),
+                Some(1),
+                Some(0x8001),
+                Some(0x3c00),
+                Some(0xbc00),
+                Some(0x7e55),
+                Some(0xfc00),
+                Some(0x7bff),
+            ] {
+                let mut head = [0u8; 18];
+                if let Some(word) = anchor {
+                    head[16..].copy_from_slice(&word.to_le_bytes());
+                }
+                let a = anchor.map(|_| &head[..]);
+                let (mut expected, mut actual) = ([0u8; 16], [0u8; 16]);
+                scalar.subscales_core(14, a, &mut expected);
+                assert!(crate::strict_x86::subscales_q6(
+                    &accelerated,
+                    a,
+                    &mut actual
+                ));
+                assert_eq!(expected, actual);
+            }
         }
     }
 
