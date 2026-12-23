@@ -391,6 +391,24 @@ pub fn forward(q: u8, h: u8, s: i8, max: u8) -> u8 {
     }
 }
 
+/// Compute 16 ranks in byte lanes. q, h are already legal codes, s is
+/// +/-1. No approximation or extra histogram storage. The public
+/// scalar forward function remains the independent reference.
+#[inline]
+fn forward16(out: &mut [u8; 16], q: &[u8; 16], h: &[u8; 16], s: &[i8; 16], max: u8) {
+    for i in 0..16 {
+        let (q, h) = (q[i], h[i]);
+        let d = q.abs_diff(h);
+        let opp = if q > h { h } else { max - h };
+        // For nonzero d, the old v*s<0 predicate becomes an XOR.
+        // At d=0 the saturated subtract returns zero for either sign.
+        let wrong = (q < h) ^ (s[i] < 0);
+        let near = d.saturating_sub(u8::from(!wrong));
+        // d + opp = q or max-q, hence the final rank never overflows.
+        out[i] = d + near.min(opp);
+    }
+}
+
 #[inline]
 pub fn inverse(rank: u8, h: u8, s: i8, max: u8) -> u8 {
     let (r, h, s, max) = (i32::from(rank), i32::from(h), i32::from(s), i32::from(max));
@@ -520,8 +538,19 @@ pub fn prepare_ranks(
         }
         work.coords(count, rm, max);
         ctx[i..i + count].copy_from_slice(&work.ctx[..count]);
-        for (j, r) in ranks[i..i + count].iter_mut().enumerate() {
-            *r = forward(work.q[j], work.h[j], work.sign[j], max);
+        // Every legal quant block and row is a multiple of 16. The
+        // checked groups expose SIMD opportunities without new buffers.
+        let (rank_groups, tail) = ranks[i..i + count].as_chunks_mut::<16>();
+        if !tail.is_empty() {
+            return Err(Format("unaligned quant rank group"));
+        }
+        for (((rank, q), h), s) in rank_groups
+            .iter_mut()
+            .zip(work.q.as_chunks::<16>().0)
+            .zip(work.h.as_chunks::<16>().0)
+            .zip(work.sign.as_chunks::<16>().0)
+        {
+            forward16(rank, q, h, s, max);
         }
         if let Some(h) = hist.as_deref_mut() {
             for (&c, &s) in work.ctx[..count].iter().zip(&ranks[i..i + count]) {
@@ -688,6 +717,51 @@ pub fn decode_tile(
         a.restore(rm, 0, n, headers, body, None, target, &mut work)
     } else {
         Err(Format("invalid raw rank stream length"))
+    }
+}
+
+#[cfg(test)]
+mod forward_byte_tests {
+    use super::*;
+
+    #[test]
+    fn forward16_matches_scalar_and_inverse_exhaustively() {
+        for max in [15_u8, 31, 63, 255] {
+            for center in 0..=max {
+                for sign in [-1_i8, 1] {
+                    for start in (0..=max).step_by(16) {
+                        let q = std::array::from_fn(|i| start + i as u8);
+                        let want = q.map(|value| forward(value, center, sign, max));
+                        let mut got = [0; 16];
+                        forward16(&mut got, &q, &[center; 16], &[sign; 16], max);
+                        assert_eq!(
+                            got, want,
+                            "max={max} center={center} sign={sign} start={start}"
+                        );
+                        for (&value, &rank) in q.iter().zip(&got) {
+                            assert!(rank <= max);
+                            assert_eq!(inverse(rank, center, sign, max), value);
+                        }
+                    }
+                    // Every possible input rank also maps back through
+                    // the new forward path to the exact scalar index.
+                    for start in (0..=max).step_by(16) {
+                        let r = std::array::from_fn(|i| start + i as u8);
+                        let q = r.map(|rank| inverse(rank, center, sign, max));
+                        let mut got = [0; 16];
+                        forward16(&mut got, &q, &[center; 16], &[sign; 16], max);
+                        assert_eq!(r, got);
+                    }
+                }
+            }
+            let q = std::array::from_fn(|i| ((13 * i + 5) as u8) & max);
+            let h = std::array::from_fn(|i| ((19 * i + 3) as u8) & max);
+            let s = std::array::from_fn(|i| if i % 3 == 0 { -1 } else { 1 });
+            let want = std::array::from_fn(|i| forward(q[i], h[i], s[i], max));
+            let mut got = [0; 16];
+            forward16(&mut got, &q, &h, &s, max);
+            assert_eq!(got, want);
+        }
     }
 }
 
