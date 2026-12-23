@@ -149,6 +149,10 @@ fn coords_avx512(work: &mut Scratch, n: usize, rm: u8, max: u8) {
 
 #[inline]
 pub(crate) fn fit_q6(pred: &[f64]) -> Option<Fit> {
+    if pred.len() == 256 && has_avx512_coords() {
+        // SAFETY: same complete runtime guard as the rank-coordinate leaf.
+        return Some(unsafe { fit_q6_avx512(pred.try_into().unwrap()) });
+    }
     if !std::is_x86_feature_detected!("sse4.1") {
         return None;
     }
@@ -159,6 +163,114 @@ pub(crate) fn fit_q6(pred: &[f64]) -> Option<Fit> {
 #[target_feature(enable = "sse4.1")]
 fn fit_q6_sse41(pred: &[f64]) -> Fit {
     Fit::new_core(14, pred)
+}
+
+#[cfg(test)]
+pub(crate) fn fit_q6_sse_test(pred: &[f64]) -> Fit {
+    assert!(std::is_x86_feature_detected!("sse4.1"));
+    unsafe { fit_q6_sse41(pred) }
+}
+#[cfg(test)]
+pub(crate) fn fit_q6_wide_test(pred: &[f64; 256]) -> Fit {
+    assert!(has_avx512_coords());
+    unsafe { fit_q6_avx512(pred) }
+}
+
+use std::arch::x86_64::*;
+
+#[inline]
+#[target_feature(enable = "avx512f,avx512dq")]
+fn sanitize_q6(v: __m512d) -> __m512d {
+    let magnitude = _mm512_and_si512(_mm512_castpd_si512(v), _mm512_set1_epi64(i64::MAX));
+    let finite = _mm512_cmp_epu64_mask::<{ _MM_CMPINT_LT }>(
+        magnitude,
+        _mm512_set1_epi64(0x7ff0000000000000),
+    );
+    let nonzero = _mm512_cmpneq_epi64_mask(magnitude, _mm512_setzero_si512());
+    let clean = _mm512_maskz_mov_pd(finite & nonzero, v);
+    const BOUND: f64 = (1u64 << 60) as f64;
+    _mm512_min_pd(
+        _mm512_set1_pd(BOUND),
+        _mm512_max_pd(_mm512_set1_pd(-BOUND), clean),
+    )
+}
+
+#[inline]
+#[target_feature(enable = "avx512f,avx512dq")]
+fn peak_q6(v0: __m512d, v1: __m512d) -> f64 {
+    // Only sanitized finite input. Absolute +0 is canonical: selecting a
+    // maximum magnitude may use any exact max tree. Select the *first*
+    // matching original lane in memory order to preserve its sign.
+    let a0 = _mm512_andnot_pd(_mm512_set1_pd(-0.0), v0);
+    let a1 = _mm512_andnot_pd(_mm512_set1_pd(-0.0), v1);
+    let abs_peak = _mm512_set1_pd(_mm512_reduce_max_pd(_mm512_max_pd(a0, a1)));
+    let m0 = _mm512_cmp_pd_mask::<{ _CMP_EQ_OQ }>(a0, abs_peak);
+    let picked = if m0 != 0 {
+        _mm512_maskz_compress_pd(m0, v0)
+    } else {
+        let m1 = _mm512_cmp_pd_mask::<{ _CMP_EQ_OQ }>(a1, abs_peak);
+        _mm512_maskz_compress_pd(m1, v1)
+    };
+    _mm_cvtsd_f64(_mm512_castpd512_pd128(picked))
+}
+
+#[inline]
+#[target_feature(enable = "avx512f,avx512dq")]
+fn sum8_q6(v: __m512d) -> f64 {
+    let lo = _mm512_castpd512_pd256(v);
+    let hi = _mm512_extractf64x4_pd::<1>(v);
+    // hadd gives [a0+a1,a4+a5,a2+a3,a6+a7] in this order.
+    // The next add combines (a0+a1)+(a2+a3) and (a4+a5)+(a6+a7).
+    // The final add is the precise adjacent-pair sum8 tree, not a
+    // floating horizontal reassociation or a cross-half-first reduction.
+    let pairs = _mm256_hadd_pd(lo, hi);
+    let four = _mm_add_pd(
+        _mm256_castpd256_pd128(pairs),
+        _mm256_extractf128_pd::<1>(pairs),
+    );
+    _mm_cvtsd_f64(_mm_add_sd(four, _mm_unpackhi_pd(four, four)))
+}
+
+#[inline]
+#[target_feature(enable = "avx512f,avx512dq")]
+fn q6_group_products(v: __m512d, d: __m512d, floor: __m512d) -> (__m512d, __m512d) {
+    let limit = _mm512_min_pd(
+        _mm512_set1_pd(31.0),
+        _mm512_max_pd(_mm512_set1_pd(-32.0), _mm512_div_pd(v, d)),
+    );
+    let rounded = _mm512_roundscale_pd::<{ _MM_FROUND_TO_NEAREST_INT }>(limit);
+    // Preserve the baseline integer round-trip and its canonical zero.
+    let q = _mm512_cvtepi64_pd(_mm512_cvttpd_epi64(rounded));
+    let weight = _mm512_max_pd(floor, _mm512_andnot_pd(_mm512_set1_pd(-0.0), v));
+    let wq = _mm512_mul_pd(weight, q);
+    (_mm512_mul_pd(wq, v), _mm512_mul_pd(wq, q))
+}
+
+#[target_feature(enable = "avx512f,avx512dq")]
+fn fit_q6_avx512(pred: &[f64; 256]) -> Fit {
+    let mut s = [0.0; 16];
+    for (entry, group) in s.iter_mut().zip(pred.as_chunks::<16>().0) {
+        // SAFETY: 16-element group ensures both 8-double unaligned loads are in bounds.
+        let (x0, x1) = unsafe {
+            (
+                sanitize_q6(_mm512_loadu_pd(group.as_ptr())),
+                sanitize_q6(_mm512_loadu_pd(group.as_ptr().add(8))),
+            )
+        };
+        let p = peak_q6(x0, x1);
+        let d = p / -32.0;
+        if d == 0.0 {
+            // Exactly the original zero-denominator ratio, including d
+            // underflow for subnormal sanitized inputs: all q=0, final +0.
+            continue;
+        }
+        let floor = _mm512_set1_pd(p.abs() / 16.0);
+        let denom = _mm512_set1_pd(d);
+        let (a0, b0) = q6_group_products(x0, denom, floor);
+        let (a1, b1) = q6_group_products(x1, denom, floor);
+        *entry = crate::numeric::ratio(sum8_q6(a0) + sum8_q6(a1), sum8_q6(b0) + sum8_q6(b1));
+    }
+    Fit::from_q6_scales(s)
 }
 
 #[inline]
