@@ -475,6 +475,54 @@ impl Scratch {
         self.coords_core(n, rm, max);
     }
 
+    // AVX512 group traversal reuses the exact scalar scale-bin and zero checks.
+    // The callback consumes full, disjoint 16-lane arrays, never arbitrary tails.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    pub(crate) fn coords_grouped(
+        &mut self,
+        n: usize,
+        rm: u8,
+        max: u8,
+        mut group: impl FnMut(
+            &[f64; 16],
+            f64,
+            f64,
+            u8,
+            u8,
+            u8,
+            &mut [u8; 16],
+            &mut [i8; 16],
+            &mut [u8; 16],
+        ),
+    ) {
+        let x = self.x.as_chunks::<16>().0;
+        let h = self.h.as_chunks_mut::<16>().0;
+        let s = self.sign.as_chunks_mut::<16>().0;
+        let c = self.ctx.as_chunks_mut::<16>().0;
+        for g in 0..n / 16 {
+            let sb = self.gb[g].step;
+            let Grid { step: st, bias: at } = self.gt[g];
+            if sb == 0.0 || st == 0.0 {
+                h[g].fill(0);
+                s[g].fill(1);
+                c[g].fill(0);
+                continue;
+            }
+            group(
+                &x[g],
+                st,
+                at,
+                rm,
+                max,
+                scale_bin(rm, sb, st),
+                &mut h[g],
+                &mut s[g],
+                &mut c[g],
+            );
+        }
+    }
+
     // Single arithmetic source for the baseline and feature-specific codegen.
     #[inline(always)]
     pub(crate) fn coords_core(&mut self, n: usize, rm: u8, max: u8) {
@@ -861,6 +909,179 @@ mod inverse_byte_tests {
 #[cfg(all(test, target_arch = "x86_64"))]
 mod strict_coords_tests {
     use super::*;
+
+    // This opt-in gate is a kernel-only comparison. Input fixture contains
+    // physically sampled real blocks and each original W1 side gain.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn avx512_real_coords_kernel_gate() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        if !crate::strict_x86::has_avx512_coords() {
+            return;
+        }
+        let data =
+            std::fs::read(std::env::var_os("WIDER_COORDS_FIXTURE").expect("WIDER_COORDS_FIXTURE"))
+                .unwrap();
+        let mut input = &data[..];
+        let mut ws = vec![];
+        while let Some((&bt, rest)) = input.split_first() {
+            let z = spec(bt).unwrap();
+            let mut w = Scratch::new();
+            let gain = half(rest);
+            let b = &rest[2..2 + z.stride];
+            let t = &rest[2 + z.stride..2 + z.stride + 210];
+            quant::dequant_blocks(bt, &z, b, &mut w.gb, &mut w.x);
+            for x in &mut w.x {
+                *x *= gain;
+            }
+            quant::grid_block(14, quant::header(14, t, 18), &mut w.gt);
+            input = &rest[2 + z.stride + 210..];
+            // Every lane first agrees with baseline, independent scalar.
+            for rm in [0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 15] {
+                w.coords_core(256, rm, 63);
+                let expected = (w.h, w.sign, w.ctx);
+                crate::strict_x86::coords_sse_test(&mut w, 256, rm, 63);
+                assert_eq!(expected, (w.h, w.sign, w.ctx));
+                crate::strict_x86::coords_wide_test(&mut w, 256, rm, 63);
+                assert_eq!(expected, (w.h, w.sign, w.ctx));
+            }
+            ws.push(w);
+        }
+        assert_eq!(ws.len(), 168);
+        // The two subsets remain separate to catch different grid statistics.
+        // Elapse no other model or tests during this one test, pinned CPU.
+        for (name, start, end) in [("mixed", 0, 40), ("embedding", 40, 168)] {
+            let count = end - start;
+            let reps = 32768_usize.div_ceil(count);
+            // A round consists of >=8.38M lane coordinates, no I/O.
+            let run = |wide: bool, works: &mut [Scratch]| {
+                let start = Instant::now();
+                let cpu = crate::strict_x86::kernel_cpu_time();
+                if wide {
+                    for _ in 0..reps {
+                        for w in &mut *works {
+                            crate::strict_x86::coords_wide_test(black_box(w), 256, 15, 63);
+                        }
+                    }
+                } else {
+                    for _ in 0..reps {
+                        for w in &mut *works {
+                            crate::strict_x86::coords_sse_test(black_box(w), 256, 15, 63);
+                        }
+                    }
+                }
+                black_box(works);
+                (
+                    crate::strict_x86::kernel_cpu_time() - cpu,
+                    start.elapsed().as_secs_f64(),
+                )
+            };
+            let works = &mut ws[start..end];
+            black_box(run(false, works));
+            black_box(run(true, works));
+            for i in 0..7 {
+                let (a, b) = if i % 2 == 0 {
+                    (run(false, works), run(true, works))
+                } else {
+                    let b = run(true, works);
+                    (run(false, works), b)
+                };
+                println!(
+                    "WIDER_COORDS,{name},{i},{},a_cpu={:.9},b_cpu={:.9},a_wall={:.9},b_wall={:.9}",
+                    count * 256 * reps,
+                    a.0,
+                    b.0,
+                    a.1,
+                    b.1
+                );
+            }
+        }
+    }
+    #[test]
+    fn avx512_coords_irregular_inputs_and_partial_chunks() {
+        if !crate::strict_x86::has_avx512_coords() {
+            return;
+        }
+        // The real internal quantized input domain is finite and dyadic.
+        // Stress the old scalar semantics outside that domain too, without
+        // broadening the production codec's input or numerical contract.
+        let f = [
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+            -f64::NAN,
+            f64::from_bits(1),
+            -f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            -f64::MIN_POSITIVE,
+            f64::MAX,
+            -f64::MAX,
+            0.35,
+            255.5,
+        ];
+        for n in [0, 16, 32, 48, 64, 96, 128, 240, 255, 256] {
+            for rm in [0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 15] {
+                for max in [15, 31, 63, 255] {
+                    for case in 0..16 {
+                        let mut work = Scratch::new();
+                        for g in 0..16 {
+                            work.gb[g] = Grid {
+                                step: f[(g + case) % 16],
+                                bias: 0.0,
+                            };
+                            work.gt[g] = Grid {
+                                step: f[(g * 3 + case * 5 + 3) % 16],
+                                bias: f[(g * 7 + case + 2) % 16],
+                            };
+                            for j in 0..16 {
+                                work.x[g * 16 + j] = f[(j * 5 + g + case) % 16];
+                            }
+                        }
+                        let reset = |w: &mut Scratch| {
+                            w.h.fill(251);
+                            w.sign.fill(117);
+                            w.ctx.fill(253);
+                        };
+                        reset(&mut work);
+                        work.coords_core(n, rm, max);
+                        let expected = (work.h, work.sign, work.ctx);
+                        let untouched = (n / 16) * 16;
+                        assert!(work.h[untouched..].iter().all(|&v| v == 251));
+                        assert!(work.sign[untouched..].iter().all(|&v| v == 117));
+                        assert!(work.ctx[untouched..].iter().all(|&v| v == 253));
+                        reset(&mut work);
+                        crate::strict_x86::coords_sse_test(&mut work, n, rm, max);
+                        assert_eq!(
+                            expected,
+                            (work.h, work.sign, work.ctx),
+                            "SSE n={n}, rm={rm}, max={max}, case={case}"
+                        );
+                        reset(&mut work);
+                        crate::strict_x86::coords_wide_test(&mut work, n, rm, max);
+                        assert_eq!(
+                            expected,
+                            (work.h, work.sign, work.ctx),
+                            "wide n={n}, rm={rm}, max={max}, case={case}"
+                        );
+                        reset(&mut work);
+                        work.coords(n, rm, max);
+                        assert_eq!(
+                            expected,
+                            (work.h, work.sign, work.ctx),
+                            "dispatch n={n}, rm={rm}, max={max}, case={case}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn sse41_coords_is_scalar_exact() {
         if !std::is_x86_feature_detected!("sse4.1") {
@@ -897,8 +1118,19 @@ mod strict_coords_tests {
                     work.h.fill(255);
                     work.sign.fill(127);
                     work.ctx.fill(255);
-                    assert!(crate::strict_x86::coords(&mut work, 256, rm, max));
+                    crate::strict_x86::coords_sse_test(&mut work, 256, rm, max);
                     assert_eq!(expected, (work.h, work.sign, work.ctx));
+                    if crate::strict_x86::has_avx512_coords() {
+                        work.h.fill(255);
+                        work.sign.fill(127);
+                        work.ctx.fill(255);
+                        crate::strict_x86::coords_wide_test(&mut work, 256, rm, max);
+                        assert_eq!(
+                            expected,
+                            (work.h, work.sign, work.ctx),
+                            "wide rm={rm}, max={max}, case={case}"
+                        );
+                    }
                 }
             }
         }
