@@ -272,6 +272,10 @@ pub(crate) fn fit_q6(pred: &[f64]) -> Option<Fit> {
         // SAFETY: same complete runtime guard as the rank-coordinate leaf.
         return Some(unsafe { fit_q6_avx512(pred.try_into().unwrap()) });
     }
+    if pred.len() == 256 && has_avx2_coords() {
+        // SAFETY: same complete guard as the AVX2 rank-coordinate leaf.
+        return Some(unsafe { fit_q6_avx2(pred.try_into().unwrap()) });
+    }
     if !std::is_x86_feature_detected!("sse4.1") {
         return None;
     }
@@ -388,6 +392,122 @@ fn fit_q6_avx512(pred: &[f64; 256]) -> Fit {
         let (a0, b0) = q6_group_products(x0, denom, floor);
         let (a1, b1) = q6_group_products(x1, denom, floor);
         *entry = crate::numeric::ratio(sum8_q6(a0) + sum8_q6(a1), sum8_q6(b0) + sum8_q6(b1));
+    }
+    Fit::from_q6_scales(s)
+}
+
+#[cfg(test)]
+pub(crate) fn fit_q6_avx2_test(pred: &[f64; 256]) -> Fit {
+    assert!(has_avx2_coords());
+    unsafe { fit_q6_avx2(pred) }
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn sanitize_q6_avx2(v: __m256d) -> __m256d {
+    let mag = _mm256_and_si256(_mm256_castpd_si256(v), _mm256_set1_epi64x(i64::MAX));
+    // Magnitude bit patterns are all nonnegative signed i64: a signed
+    // comparison is the same as unsigned. Classify *all* input lanes.
+    let finite = _mm256_cmpgt_epi64(_mm256_set1_epi64x(0x7ff0000000000000), mag);
+    let nz = _mm256_cmpgt_epi64(mag, _mm256_setzero_si256());
+    let clean = _mm256_and_pd(_mm256_castsi256_pd(_mm256_and_si256(finite, nz)), v);
+    const BOUND: f64 = (1u64 << 60) as f64;
+    _mm256_min_pd(
+        _mm256_set1_pd(BOUND),
+        _mm256_max_pd(_mm256_set1_pd(-BOUND), clean),
+    )
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn peak_q6_avx2(group: &[f64; 16], x0: __m256d, x1: __m256d, x2: __m256d, x3: __m256d) -> f64 {
+    let sign = _mm256_set1_pd(-0.0);
+    let a0 = _mm256_andnot_pd(sign, x0);
+    let a1 = _mm256_andnot_pd(sign, x1);
+    let a2 = _mm256_andnot_pd(sign, x2);
+    let a3 = _mm256_andnot_pd(sign, x3);
+    // Associative selection of nonnegative finite magnitudes, not a
+    // floating sum or a signed max with ambiguous tie-breaking.
+    let max4 = _mm256_max_pd(_mm256_max_pd(a0, a1), _mm256_max_pd(a2, a3));
+    let max2 = _mm_max_pd(
+        _mm256_castpd256_pd128(max4),
+        _mm256_extractf128_pd::<1>(max4),
+    );
+    let m = _mm_cvtsd_f64(_mm_max_sd(max2, _mm_unpackhi_pd(max2, max2)));
+    if m == 0.0 {
+        // Every sanitized value is canonical +0.
+        return 0.0;
+    }
+    let p = _mm256_set1_pd(m);
+    let mask = (_mm256_movemask_pd(_mm256_cmp_pd::<{ _CMP_EQ_OQ }>(a0, p)) as u32)
+        | ((_mm256_movemask_pd(_mm256_cmp_pd::<{ _CMP_EQ_OQ }>(a1, p)) as u32) << 4)
+        | ((_mm256_movemask_pd(_mm256_cmp_pd::<{ _CMP_EQ_OQ }>(a2, p)) as u32) << 8)
+        | ((_mm256_movemask_pd(_mm256_cmp_pd::<{ _CMP_EQ_OQ }>(a3, p)) as u32) << 12);
+    // At least one match. The earliest matching sanitized nonzero value
+    // came from a finite nonzero raw value whose sign sanitation retains,
+    // even if its magnitude was clipped. Match *sanitized* magnitudes.
+    m.copysign(group[mask.trailing_zeros() as usize])
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn sum8_q6_avx2(lo: __m256d, hi: __m256d) -> f64 {
+    // Exact frozen adjacent-pair sum8 tree for 4 + 4 inputs.
+    let pairs = _mm256_hadd_pd(lo, hi);
+    let four = _mm_add_pd(
+        _mm256_castpd256_pd128(pairs),
+        _mm256_extractf128_pd::<1>(pairs),
+    );
+    _mm_cvtsd_f64(_mm_add_sd(four, _mm_unpackhi_pd(four, four)))
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn q6_group_products_avx2(v: __m256d, d: __m256d, floor: __m256d) -> (__m256d, __m256d) {
+    let limit = _mm256_min_pd(
+        _mm256_set1_pd(31.0),
+        _mm256_max_pd(_mm256_set1_pd(-32.0), _mm256_div_pd(v, d)),
+    );
+    let rounded = _mm256_round_pd::<{ _MM_FROUND_TO_NEAREST_INT }>(limit);
+    let q = _mm256_cvtepi32_pd(_mm256_cvttpd_epi32(rounded));
+    let wq = _mm256_mul_pd(
+        _mm256_max_pd(floor, _mm256_andnot_pd(_mm256_set1_pd(-0.0), v)),
+        q,
+    );
+    (_mm256_mul_pd(wq, v), _mm256_mul_pd(wq, q))
+}
+
+#[target_feature(enable = "avx2")]
+fn fit_q6_avx2(pred: &[f64; 256]) -> Fit {
+    let mut s = [0.0; 16];
+    for (entry, group) in s.iter_mut().zip(pred.as_chunks::<16>().0) {
+        // SAFETY: four complete 4-lane unaligned loads within a
+        // 16-element array; target feature checked at callers.
+        let (x0, x1, x2, x3) = unsafe {
+            let p = group.as_ptr();
+            (
+                sanitize_q6_avx2(_mm256_loadu_pd(p)),
+                sanitize_q6_avx2(_mm256_loadu_pd(p.add(4))),
+                sanitize_q6_avx2(_mm256_loadu_pd(p.add(8))),
+                sanitize_q6_avx2(_mm256_loadu_pd(p.add(12))),
+            )
+        };
+        let p = peak_q6_avx2(group, x0, x1, x2, x3);
+        let d = p / -32.0;
+        if d == 0.0 {
+            // As in the old ratio, all codes/denominator are zero.
+            continue;
+        }
+        let floor = _mm256_set1_pd(p.abs() / 16.0);
+        let denom = _mm256_set1_pd(d);
+        let (a0, b0) = q6_group_products_avx2(x0, denom, floor);
+        let (a1, b1) = q6_group_products_avx2(x1, denom, floor);
+        let sa0 = sum8_q6_avx2(a0, a1);
+        let sb0 = sum8_q6_avx2(b0, b1);
+        let (a2, b2) = q6_group_products_avx2(x2, denom, floor);
+        let (a3, b3) = q6_group_products_avx2(x3, denom, floor);
+        // sum16 order: low adjacent-pair sum8 plus high adjacent-pair sum8.
+        *entry = crate::numeric::ratio(sa0 + sum8_q6_avx2(a2, a3), sb0 + sum8_q6_avx2(b2, b3));
     }
     Fit::from_q6_scales(s)
 }

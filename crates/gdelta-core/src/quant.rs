@@ -572,13 +572,18 @@ mod tests {
 
     #[cfg(target_arch = "x86_64")]
     #[test]
-    fn avx512_q6_peak_ties_subnormals_and_tile_predictions() {
-        if !crate::strict_x86::has_avx512_coords() {
+    fn wide_q6_peak_ties_subnormals_and_tile_predictions() {
+        if !crate::strict_x86::has_avx512_coords() && !crate::strict_x86::has_avx2_coords() {
             return;
         }
         let check = |x: &[f64; 256], what: &str| {
             let expected = Fit::new_core(14, x);
-            assert_fit_identical(&expected, &crate::strict_x86::fit_q6_wide_test(x), what);
+            if crate::strict_x86::has_avx512_coords() {
+                assert_fit_identical(&expected, &crate::strict_x86::fit_q6_wide_test(x), what);
+            }
+            if crate::strict_x86::has_avx2_coords() {
+                assert_fit_identical(&expected, &crate::strict_x86::fit_q6_avx2_test(x), what);
+            }
             assert_fit_identical(&expected, &Fit::new(14, x), what);
         };
         for j in 0..16 {
@@ -596,6 +601,14 @@ mod tests {
                         }
                     });
                     check(&x, "opposite signed peak tie");
+                    // Raw extreme values have unequal magnitude but the
+                    // same CLIPPED maximum: retain the first sanitized tie.
+                    let mut clipped = x.map(|v| v * ((1u64 << 58) as f64));
+                    for group in clipped.as_chunks_mut::<16>().0 {
+                        group[j] = sign * f64::MAX / 4.0;
+                        group[k] = -sign * f64::MAX / 2.0;
+                    }
+                    check(&clipped, "opposite clipped magnitude tie");
                 }
             }
         }
@@ -751,6 +764,98 @@ mod tests {
         }
     }
 
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[test]
+    #[ignore]
+    fn avx2_q6_fit_and_writes_kernel_gate() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        if !crate::strict_x86::has_avx2_coords() {
+            return;
+        }
+        let data =
+            std::fs::read(std::env::var_os("WIDER_COORDS_FIXTURE").expect("WIDER_COORDS_FIXTURE"))
+                .unwrap();
+        let mut input = &data[..];
+        let mut fixtures = vec![];
+        while let Some((&bt, rest)) = input.split_first() {
+            let z = spec(bt).unwrap();
+            let mut x = [0.0; 256];
+            let gain = half(rest);
+            let b = &rest[2..2 + z.stride];
+            let t = &rest[2 + z.stride..2 + z.stride + 210];
+            dequant_blocks(bt, &z, b, &mut [Grid::default(); 16], &mut x);
+            for v in &mut x {
+                *v *= gain;
+            }
+            let truth: [u8; 18] = header(14, t, 18).try_into().unwrap();
+            let expected = Fit::new_core(14, &x);
+            let sse = crate::strict_x86::fit_q6_sse_test(&x);
+            let wide = crate::strict_x86::fit_q6_avx2_test(&x);
+            assert_fit_identical(&expected, &sse, "real SSE");
+            assert_fit_identical(&expected, &wide, "real wide");
+            let (mut eh, mut th) = ([0; 18], [0; 18]);
+            expected.write(14, Some(&truth), &mut eh);
+            wide.write(14, Some(&truth), &mut th);
+            assert_eq!(eh, th, "actual target anchor");
+            fixtures.push((x, truth));
+            input = &rest[2 + z.stride + 210..];
+        }
+        assert_eq!(fixtures.len(), 168);
+        for (name, start, end) in [("mixed", 0, 40), ("embedding", 40, 168)] {
+            let items = &fixtures[start..end];
+            // Same >=8.38M weighted points per variant as coordinate gate.
+            let reps = 32768usize.div_ceil(items.len());
+            let run = |wide: bool| {
+                let start = Instant::now();
+                let cpu = crate::strict_x86::kernel_cpu_time();
+                if wide {
+                    for _ in 0..reps {
+                        for (x, truth) in items {
+                            let fit = crate::strict_x86::fit_q6_avx2_test(black_box(x));
+                            let (mut plain, mut anchored) = ([0u8; 18], [0u8; 18]);
+                            fit.write(14, None, &mut plain);
+                            fit.write(14, Some(black_box(truth)), &mut anchored);
+                            black_box((plain, anchored));
+                        }
+                    }
+                } else {
+                    for _ in 0..reps {
+                        for (x, truth) in items {
+                            let fit = crate::strict_x86::fit_q6_sse_test(black_box(x));
+                            let (mut plain, mut anchored) = ([0u8; 18], [0u8; 18]);
+                            fit.write(14, None, &mut plain);
+                            fit.write(14, Some(black_box(truth)), &mut anchored);
+                            black_box((plain, anchored));
+                        }
+                    }
+                }
+                (
+                    crate::strict_x86::kernel_cpu_time() - cpu,
+                    start.elapsed().as_secs_f64(),
+                )
+            };
+            black_box(run(false));
+            black_box(run(true));
+            for i in 0..7 {
+                let (a, b) = if i % 2 == 0 {
+                    (run(false), run(true))
+                } else {
+                    let b = run(true);
+                    (run(false), b)
+                };
+                println!(
+                    "AVX2_Q6_FIT,{name},{i},{},a_cpu={:.9},b_cpu={:.9},a_wall={:.9},b_wall={:.9}",
+                    items.len() * 256 * reps,
+                    a.0,
+                    b.0,
+                    a.1,
+                    b.1
+                );
+            }
+        }
+    }
+
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn sse41_q6_fit_is_scalar_exact() {
@@ -789,6 +894,10 @@ mod tests {
             if crate::strict_x86::has_avx512_coords() {
                 let wide = crate::strict_x86::fit_q6_wide_test(&x);
                 assert_fit_identical(&scalar, &wide, "arbitrary");
+            }
+            if crate::strict_x86::has_avx2_coords() {
+                let wide = crate::strict_x86::fit_q6_avx2_test(&x);
+                assert_fit_identical(&scalar, &wide, "AVX2 arbitrary");
             }
             assert_eq!(scalar.h, accelerated.h);
             assert_eq!(scalar.s.map(f64::to_bits), accelerated.s.map(f64::to_bits));
