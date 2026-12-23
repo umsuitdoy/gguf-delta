@@ -857,6 +857,110 @@ impl<'a> Writer<'a> {
     }
 }
 
+// Any prefix endorsed by all four histories can be written directly to this
+// tensor's ordered writer. This can itself be an alias comparison spool, not
+// the final patch. Once the first disputed tile is buffered, even unanimously
+// agreed later tiles must wait behind it. The 1% rule still needs all costs.
+struct TensorCompetition {
+    costs: [u64; 4],
+    next: u64,
+    end: u64,
+    nb: u64,
+}
+
+impl TensorCompetition {
+    fn new(nb: u64, start: u64, end: u64) -> Self {
+        Self {
+            costs: [0; 4],
+            next: start,
+            end,
+            nb,
+        }
+    }
+
+    fn push(
+        &mut self,
+        winners: [&Packet; 4],
+        single: bool,
+        out: &mut Writer<'_>,
+        scratch: &mut Spool<'_>,
+    ) -> Result<()> {
+        for (c, w) in self.costs.iter_mut().zip(winners) {
+            *c = c
+                .checked_add(REC_SIZE as u64 + u64::from(w.rec.plen))
+                .ok_or(OVERFLOW)?;
+        }
+        if single {
+            let p = winners[history(self.costs)];
+            out.write(&p.rec, &p.payload, false)?;
+        } else if scratch.len == 0 && winners[1..].iter().all(|&p| std::ptr::eq(p, winners[0])) {
+            let p = winners[0];
+            // Keep the ordered record-bound checks previously made in replay.
+            if p.payload.len() != p.rec.plen as usize {
+                return Err(GdeltaError::Format("record payload length"));
+            }
+            let r = parse_record(
+                &pack_record(&p.rec),
+                self.nb,
+                self.end,
+                self.next,
+                p.payload.len() as u64,
+            )?;
+            out.write(&r, &p.payload, false)?;
+            self.next += u64::from(r.nout);
+        } else {
+            // Store each distinct winner once, tagged by every history
+            // selecting it. No per-tile index or list of pending jobs.
+            let mut seen = 0u8;
+            for (a, p) in winners.iter().copied().enumerate() {
+                if seen & (1 << a) != 0 {
+                    continue;
+                }
+                let mut mask = 0u8;
+                for (j, w) in winners.iter().copied().enumerate() {
+                    if std::ptr::eq(w, p) {
+                        mask |= 1 << j;
+                    }
+                }
+                seen |= mask;
+                scratch.write(&[mask])?;
+                scratch.write(&pack_record(&p.rec))?;
+                scratch.write(&p.payload)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(
+        self,
+        out: &mut Writer<'_>,
+        scratch: &mut Spool<'_>,
+        buf: &mut Vec<u8>,
+    ) -> Result<()> {
+        let (mask, mut next, end) = (1 << history(self.costs), self.next, self.end);
+        let mut header = [0; REC_SIZE + 1];
+        let mut i = 0;
+        while i < scratch.len {
+            scratch.read(i, &mut header)?;
+            i += header.len() as u64;
+            let plen = u32::from_le_bytes([header[6], header[7], header[8], header[9]]);
+            if header[0] & mask != 0 {
+                let r = parse_record(&header[1..], self.nb, end, next, scratch.len - i)?;
+                buf.resize(r.plen as usize, 0);
+                scratch.read(i, buf)?;
+                out.write(&r, buf, false)?;
+                next += u64::from(r.nout);
+            }
+            i = i.checked_add(u64::from(plen)).ok_or(OVERFLOW)?;
+        }
+        if next != end || i != scratch.len {
+            return Err(GdeltaError::Format("incomplete tensor history"));
+        }
+        scratch.reset();
+        Ok(())
+    }
+}
+
 struct Delta<'a, 'i> {
     base: &'i File,
     target: &'i File,
@@ -945,29 +1049,6 @@ impl<'a> Delta<'a, '_> {
         Ok(())
     }
 
-    fn replay(&mut self, out: &mut Writer<'a>, mask: u8, mut next: u64, end: u64) -> Result<()> {
-        let mut header = [0; REC_SIZE + 1];
-        let mut i = 0;
-        while i < self.scratch.len {
-            self.scratch.read(i, &mut header)?;
-            i += header.len() as u64;
-            let plen = u32::from_le_bytes([header[6], header[7], header[8], header[9]]);
-            if header[0] & mask != 0 {
-                let r = parse_record(&header[1..], self.nb, end, next, self.scratch.len - i)?;
-                self.buf.resize(r.plen as usize, 0);
-                self.scratch.read(i, &mut self.buf)?;
-                out.write(&r, &self.buf, false)?;
-                next += u64::from(r.nout);
-            }
-            i = i.checked_add(u64::from(plen)).ok_or(OVERFLOW)?;
-        }
-        if next != end || i != self.scratch.len {
-            return Err(GdeltaError::Format("incomplete tensor history"));
-        }
-        self.scratch.reset();
-        Ok(())
-    }
-
     fn quantized(&mut self, out: &mut Writer<'a>, x: &Tensor, b: &Tensor) -> Result<()> {
         let (bt, tt) = (type_info(b.ty)?, type_info(x.ty)?);
         let width = x.dims[0];
@@ -998,38 +1079,11 @@ impl<'a> Delta<'a, '_> {
         for i in 0..tiles.min(jobs) {
             self.pool[i as usize].dispatch(tile(i))?;
         }
-        let mut costs = [0u64; 4];
+        let mut competition = TensorCompetition::new(self.nb, x.offset, x.offset + x.bytes);
         for i in 0..tiles {
             let slot = (i % jobs) as usize;
             let winners = self.pool[slot].take()?.winners();
-            for (c, w) in costs.iter_mut().zip(winners) {
-                *c = c
-                    .checked_add(REC_SIZE as u64 + u64::from(w.rec.plen))
-                    .ok_or(OVERFLOW)?;
-            }
-            if tiles == 1 {
-                let p = winners[history(costs)];
-                out.write(&p.rec, &p.payload, false)?;
-            } else {
-                // Store each distinct winner once, tagged by every history
-                // selecting it. No per-tile index or list of pending jobs.
-                let mut seen = 0u8;
-                for (a, p) in winners.iter().copied().enumerate() {
-                    if seen & (1 << a) != 0 {
-                        continue;
-                    }
-                    let mut mask = 0u8;
-                    for (j, w) in winners.iter().copied().enumerate() {
-                        if std::ptr::eq(w, p) {
-                            mask |= 1 << j;
-                        }
-                    }
-                    seen |= mask;
-                    self.scratch.write(&[mask])?;
-                    self.scratch.write(&pack_record(&p.rec))?;
-                    self.scratch.write(&p.payload)?;
-                }
-            }
+            competition.push(winners, tiles == 1, out, &mut self.scratch)?;
             let pos = winners[0].rec.pos + u64::from(winners[0].rec.nout);
             if out.final_stream {
                 self.advance(pos);
@@ -1039,7 +1093,7 @@ impl<'a> Delta<'a, '_> {
             }
         }
         if tiles > 1 {
-            self.replay(out, 1 << history(costs), x.offset, x.offset + x.bytes)?;
+            competition.finish(out, &mut self.scratch, &mut self.buf)?;
         }
         Ok(())
     }
@@ -1337,6 +1391,103 @@ mod tests {
         assert_eq!(history([1000, 991, 999, 990]), 2);
         assert_eq!(history([1000, 990, 900, 891]), 3);
         assert_eq!(history([u64::MAX; 4]), 0);
+    }
+
+    // This fixture tests framing, not Zstandard: variable-length ZSTD packet
+    // bodies are opaque here just as they are to tensor history selection.
+    fn history_packet(pos: u64, nout: u32, len: usize, marker: u8) -> Packet {
+        let mut p = Packet {
+            payload: vec![marker; len],
+            ..Packet::default()
+        };
+        p.set(ZSTD, pos, nout, 0, 0);
+        p
+    }
+
+    #[test]
+    fn stream_exactly_the_unanimous_prefix() -> Result<()> {
+        let path = Path::new("in-memory-history-test");
+        let a = history_packet(100, 1000, 840, 1);
+        let b = history_packet(1100, 1000, 100, 2);
+        let c = history_packet(1100, 1000, 98, 3);
+        let d = history_packet(2100, 1000, 20, 4);
+
+        // The disputed two-byte saving clears 1% of that tile alone, but
+        // not 1% of the entire tensor. Ignoring the prefix would change bytes.
+        let mut stream = TensorCompetition::new(0, 100, 3100);
+        let mut out = Writer::scratch(path);
+        let mut scratch = Spool::new(path);
+        stream.push([&a; 4], false, &mut out, &mut scratch)?;
+        assert_eq!(scratch.len, 0);
+        assert_eq!(out.frames.len, (REC_SIZE + 840) as u64);
+        stream.push([&b, &c, &b, &c], false, &mut out, &mut scratch)?;
+        let diverged = scratch.len;
+        assert!(diverged > 0);
+        stream.push([&d; 4], false, &mut out, &mut scratch)?;
+        assert_eq!(scratch.len, diverged + (1 + REC_SIZE + 20) as u64);
+        assert_eq!(out.frames.len, (REC_SIZE + 840) as u64);
+        stream.finish(&mut out, &mut scratch, &mut Vec::new())?;
+        let mut expected = Writer::scratch(path);
+        for p in [&a, &b, &d] {
+            expected.write(&p.rec, &p.payload, false)?;
+        }
+        assert_eq!(expected.frames.buf, out.frames.buf);
+        assert_eq!(expected.stats.records, out.stats.records);
+        assert_eq!(expected.stats.ledger.total(), out.stats.ledger.total());
+        assert_eq!(scratch.len, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn first_tile_disputes_exactly_one_percent() -> Result<()> {
+        // Full record costs: 100 + 100 vs 98 + 100, so the exact 1%
+        // boundary must select affine, updating both frame bytes and counts.
+        let path = Path::new("in-memory-history-test");
+        let a = history_packet(0, 256, 100 - REC_SIZE, 1);
+        let b = history_packet(0, 256, 98 - REC_SIZE, 2);
+        let c = history_packet(256, 256, 100 - REC_SIZE, 3);
+        let mut stream = TensorCompetition::new(0, 0, 512);
+        let mut out = Writer::scratch(path);
+        let mut scratch = Spool::new(path);
+        stream.push([&a, &b, &a, &b], false, &mut out, &mut scratch)?;
+        stream.push([&c; 4], false, &mut out, &mut scratch)?;
+        assert_eq!(out.frames.len, 0);
+        stream.finish(&mut out, &mut scratch, &mut Vec::new())?;
+        let mut expected = Writer::scratch(path);
+        for p in [&b, &c] {
+            expected.write(&p.rec, &p.payload, false)?;
+        }
+        assert_eq!(expected.frames.buf, out.frames.buf);
+        Ok(())
+    }
+
+    #[test]
+    fn consensus_keeps_order_bounds_and_avoids_scratch() -> Result<()> {
+        let path = Path::new("in-memory-history-test");
+        let a = history_packet(17, 256, 11, 1);
+        let b = history_packet(273, 256, 13, 2);
+        let mut out = Writer::scratch(path);
+        let mut scratch = Spool::new(path);
+        let mut stream = TensorCompetition::new(0, 17, 529);
+        assert!(stream.push([&b; 4], false, &mut out, &mut scratch).is_err());
+        assert_eq!(out.frames.len, 0);
+        let mut stream = TensorCompetition::new(0, 17, 529);
+        for p in [&a, &b] {
+            stream.push([p; 4], false, &mut out, &mut scratch)?;
+        }
+        assert_eq!(scratch.len, 0);
+        assert!(scratch.disk.is_none());
+        assert_eq!(out.frames.len, (2 * REC_SIZE + 11 + 13) as u64);
+        stream.finish(&mut out, &mut scratch, &mut Vec::new())?;
+        let (mut bad, mut stream) = (
+            history_packet(0, 256, 5, 3),
+            TensorCompetition::new(0, 0, 256),
+        );
+        bad.rec.plen = 3;
+        assert!(stream
+            .push([&bad; 4], false, &mut out, &mut scratch)
+            .is_err());
+        Ok(())
     }
 
     #[test]
