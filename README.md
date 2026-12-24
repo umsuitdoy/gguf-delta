@@ -6,7 +6,29 @@ Given a base GGUF file and a related target GGUF file (fine-tune, abliteration, 
 
 ---
 
+## Validated performance improvements
+
+The optimized codec on the main development branch retains the frozen **GDL2 v2** format and the same losslessness and verification rules. It reduces repeated prediction work and intermediate copies, batches rank/rANS processing, and uses strictly ordered, runtime-checked SIMD on eligible x86-64 CPUs. Portable code paths remain available, including on Apple Silicon.
+
+These are **same-host** measurements against the published-code baseline `6634cce`, not comparisons between different machines. Each reported patch matched the corresponding baseline patch byte-for-byte.
+
+| Host and input | Encode wall reduction | Verify wall reduction | Encode / verify CPU reduction |
+| :--- | ---: | ---: | ---: |
+| Windows x86-64, Llama 3.1 8B Q4_K_M → Q6_K, 8 workers | 25.5% | 37.5% | 27.9% / 46.6% |
+| Linux x86-64, Sico 0.8B, both cross-quant directions, 3 workers | 35.2–42.9% | 61.2–63.9% | 37.6–48.7% / 63.4–66.7% |
+| macOS Intel x86-64, same Sico pair and worker count | 22.7–26.8% | 24.7–30.0% | 24.7–26.3% / 32.6–35.3% |
+| macOS ARM64, same Sico pair and worker count | 4.8–29.6% | 3.7–4.3% | 9.6–28.9% / 6.1–8.1% |
+
+The 8B encode result is a single matched pair; 8B verify and the native encode/verify results use two interleaved pairs per operation. The 8B full apply was independently SHA-256 verified against a 6.60 GB target, but its single execution is a correctness check, not a paired apply speed estimate. Native full-apply and strict-guard checks passed on Linux and both macOS architectures. One ARM64 reverse-verify wall-time pair was 1.1% slower despite lower CPU time. Actual savings depend on model, quantization, CPU capabilities, storage, worker count and workload; they are not a universal speed guarantee.
+
+See [docs/OPTIMIZATION_VALIDATION.md](docs/OPTIMIZATION_VALIDATION.md) for exact workloads, hashes, timings, methods and caveats, and [the successful native CI run](https://github.com/umsuitdoy/gguf-delta/actions/runs/51612319097).
+
+---
+
 ## Motivation
+
+<details>
+<summary>Why GGUF files need specialized deltas</summary>
 
 Fine-tuned, abliterated, and re-quantized GGUF variants share strong weight-space correlation with their base checkpoint, yet generic byte-level deduplication degrades sharply on quantized tensors—and even layout-aware XOR coders degrade sharply under cross-quantization and full-rank drift while still leaving `2.4×–4.3×` headroom on surgical edits and fine-tunes:
 
@@ -16,9 +38,14 @@ Fine-tuned, abliterated, and re-quantized GGUF variants share strong weight-spac
 
 `gguf-delta` addresses these failure modes while preserving **100% byte-for-byte losslessness** and zero runtime dependencies beyond Zstandard (`zstd-sys` bundled `1.5.7` by default, or optional `system-zstd`).
 
+</details>
+
 ---
 
 ## Architecture (`GDL2 v2`)
+
+<details>
+<summary>Codec flow and design properties</summary>
 
 ```mermaid
 flowchart LR
@@ -42,6 +69,8 @@ Key design properties:
 - **Phase- and scale-conditioned rank coding:** Maps each target quantized code to a center-outward permutation rank around the predicted grid position `h = round((p - at) / st)`, oriented by fractional phase `phi = v - h` and conditioned on up to 36 `(phase_bin, scale_ratio_bin)` contexts coded by 4-lane striped byte-rANS (`8,192` or `32,768` symbol stripes).
 - **Strict non-bloat guard:** `--guard strict` guarantees `200 * patch_bytes <= 201 * zstd9_reference_bytes` (`<= 100.5%`), falling back to a whole-target Zstd-9 frame on uncorrelated inputs.
 - **Deterministic & self-contained decode:** Output bytes are deterministic across `-j 1`, `-j 8`, and `-j 16`. Decoding a record depends only on the record itself and its referenced byte span in `base`—no re-fitting, no tensor lookup, and no cross-record state.
+
+</details>
 
 ---
 
@@ -69,6 +98,9 @@ cargo test --workspace --release --locked
 .\target\release\gguf-delta.exe --version
 ```
 
+<details>
+<summary>Alternative Linux builds: system Zstandard and registry-free</summary>
+
 ### Linux Build with System `libzstd`
 
 ```bash
@@ -84,6 +116,8 @@ Requires `rustc`, system linker, and `libzstd-dev`:
 sh tools/build-offline.sh --test
 ./target/offline/gguf-delta --version
 ```
+
+</details>
 
 ---
 
@@ -105,6 +139,9 @@ gguf-delta apply base.gguf model.gdelta -o restored.gguf -j 8 --expected-target-
 
 ### Key Options
 
+<details>
+<summary>Full command-line option reference</summary>
+
 | Option | Commands | Description |
 | :--- | :--- | :--- |
 | `-j, --threads N` | `diff`, `apply`, `verify` | Worker slot limit (`0` / omitted = automatic). Output is byte-identical across thread counts. |
@@ -119,9 +156,14 @@ Exit codes: `0` success, `1` runtime/I/O/format error, `2` CLI usage error, `3` 
 
 Encoder ablation flags (for research/reproducibility): `--no-phase`, `--no-phase9`, `--no-scale-ctx`, `--no-hdr-pred`, `--no-hdr-anchor`, `--no-hdr-rans`, `--no-affine`, `--no-lowrank`, `--no-kv-diff`, `--no-alias`, `--no-large-stripe`.
 
+</details>
+
 ---
 
 ## Rust Library API (`gdelta-core`)
+
+<details>
+<summary>Rust library API example</summary>
 
 `gdelta-core` separates codec/I/O logic from CLI formatting so downstream tools (such as hub storage adapters or model managers) can embed `diff`, `apply`, `verify`, and `inspect` directly:
 
@@ -150,13 +192,20 @@ fn round_trip() -> Result<(), GdeltaError> {
 }
 ```
 
+</details>
+
 ---
 
-## Benchmark Summary
+## Historical compression benchmarks
 
-All measurements below were collected with the unmodified Rust release build (`v0.3.1` with cross-name alias comparison for mismatched-type tensors; `v0.3.0` Phase 3 logs preserved unmodified for provenance and confirmed `0`-byte identical on `11/12` pairs; Windows 11 x64, 20 logical CPUs, bundled Zstd `1.5.7`) and passed 100% SHA-256 round-trip reconstruction against real GGUF checkpoints (`0.5B` to `8B`, up to `6.60 GB`). Full methodology, dataset SHA-256 hashes, two-way entropy ablations, BF16 provenance analysis, and raw JSON logs are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [benchmarks/](benchmarks/).
+The following compression, throughput and memory measurements are historical and were collected with the unmodified Rust release build (`v0.3.1` with cross-name alias comparison for mismatched-type tensors; `v0.3.0` Phase 3 logs preserved unmodified for provenance and confirmed `0`-byte identical on `11/12` pairs; Windows 11 x64, 20 logical CPUs, bundled Zstd `1.5.7`) and passed 100% SHA-256 round-trip reconstruction against real GGUF checkpoints (`0.5B` to `8B`, up to `6.60 GB`). Full methodology, dataset SHA-256 hashes, two-way entropy ablations, BF16 provenance analysis, and raw JSON logs are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [benchmarks/](benchmarks/).
+
+Historical cross-quantization patch ratios across the 1B, 1.5B and 8B pairs were **26.28%–31.20% of target size**. The newer Windows 8B A/B reproduced the original 31.20% patch byte-for-byte.
 
 ### Complete 12-Pair Results Across Regimes
+
+<details>
+<summary>Historical 12-pair table, entropy/provenance findings and memory measurements</summary>
 
 *Advantage factor = `baseline_bytes / patch_bytes`. Decimal MB (`10^6` B) / GB (`10^9` B) for file sizes; binary MiB (`2^20` B) for RAM. `base_ggml_block_xor` (BlkXOR) and `base_xet_cdc` are local size-accounting baselines/simulations reproducible via [tools/bench_baselines.py](tools/bench_baselines.py) and `cargo run --release --example baseline_bench` (see [Limitations & Scope Disclosures](#limitations--scope-disclosures)).*
 
@@ -183,11 +232,13 @@ Key empirical takeaways:
 1. **Consistent parameter scaling on cross-quantization (`Q4_K_M -> Q6_K`):** Patch ratios stay in `26.28%–31.20%` across `1B`, `1.5B`, and `8B` (`2.48×–2.52×` vs. `BlkXOR`). In a two-way entropy ablation using the same Rust encoder with rANS completely disabled (`rans_calls == 0`), `gguf-delta` retains **`2.00×` / `2.07×`** at matched `Zstd-3` / `Zstd-5` on 8B (matching `1.98×` / `2.04×` at 1B). Upgrading `BlkXOR` to per-byte-plane rANS or the zero-overhead order-0 Shannon floor changes the 8B advantage by `< 0.01×` (`2.51×`, still saving `3.10–3.12 GB`).
 2. **Contextual rank rANS drives heavy-drift gains:** On heavy full-rank drift (`holdout_R2_llama1b` and `8b_R1_llama31_ablit`), removing contextual rANS narrows same-Zstd advantage to `1.12×–1.16×`, while upgrading `BlkXOR` to per-byte-plane rANS or the Shannon floor leaves `gguf-delta` ahead by `1.35×–1.37×` (`-845 MB` on 8B). On both 8B pairs, `95.1%–95.7%` of rANS savings come from contextual rank coding and `4.3%–4.9%` from header rANS.
 3. **Provenance resolution of `8b_R1_llama31_ablit`:** Direct BF16 safetensors verification (`64/64` RMSNorms and layer-8 `k_proj`/`v_proj` bit-identical to `unsloth/llama-3-8b-Instruct`; rank-2 SVD on `o_proj` vs. Llama 3.0) established that `mlabonne/Meta-Llama-3.1-8B-Instruct-abliterated` was derived from Llama 3.0 rather than Llama 3.1. Consequently, `8b_R1_llama31_ablit` is classified as a cross-generation full-rank transition rather than an abliteration scaling point.
-4. **Throughput & bounded working memory (`14.7 MB -> 6.60 GB`):**
+4. **Historical throughput & bounded working memory (`14.7 MB -> 6.60 GB`):**
    - `diff -j 8`: **`29.3–102.3 MB/s`**, Peak Working Set **`182.6–333.1 MiB`** (`381.1–412.0 MiB` Commit).
    - `apply -j 1`: **`16.5–68.3 MB/s`**, Peak Working Set **`12.4–13.8 MiB`**.
    - `apply -j 8` / `-j 16`: **`111.6–244.5 MB/s`** (`33.5–45.7 MiB` WS) / **`125.2–314.8 MB/s`** (`55.7–71.1 MiB` WS, `246.2 MiB` Commit).
    - Controlled 6-run fixed-payload testing (`52.5 MiB` target split into `64`, `8`, or `1` tensor) confirms working memory for quantized tensors is bounded by the tile cap (`MAXE = 2^20` weights) times active worker slots admitted per tensor (`280.34 MiB` at `8` tiles/tensor vs. `281.62 MiB` at `64` tiles/tensor at `-j 8`).
+
+</details>
 
 ---
 
@@ -201,7 +252,10 @@ Key empirical takeaways:
 
 ## Testing, Conformance & Reproducing Baselines
 
-The Rust workspace ships with **27 unit tests** and **16 wire-format conformance tests** covering all §9 bit-level vectors in [docs/WIRE_FORMAT.md](docs/WIRE_FORMAT.md), nonfinite `f16` edge cases, cross-name alias competition, strict Zstd profile validation, defensive rejection of corrupted headers/stripes, and CLI exit codes:
+The optimized workspace passed **46 unit tests** and **16 wire-format conformance tests** on Windows x86-64 (3 optional unit tests ignored; feature-specific counts vary by platform), covering all §9 bit-level vectors in [docs/WIRE_FORMAT.md](docs/WIRE_FORMAT.md), nonfinite `f16` edge cases, cross-name alias competition, strict Zstd profile validation, defensive rejection of corrupted headers/stripes, and CLI exit codes:
+
+<details>
+<summary>Test, interoperability and historical baseline reproduction commands</summary>
 
 ```bash
 cargo test --workspace --release --locked
@@ -225,6 +279,8 @@ cargo run --release --locked --example baseline_bench -- base.gguf target.gguf \
 
 Optional Python cross-implementation tests in [tests/test_interop.py](tests/test_interop.py) and [tests/test_decoder_modes.py](tests/test_decoder_modes.py) (`1,386` legal `(bt, t, hm)` tuples across all `64` quantization pairs and all `11` CLI ablation flags) require an external checkout of the Round 2 Python/C99 reference (`GDELTA_R2=...`). They are not required to build, test, benchmark baselines, or use the Rust library and CLI.
 
+</details>
+
 ---
 
 ## Limitations & Scope Disclosures
@@ -232,14 +288,15 @@ Optional Python cross-implementation tests in [tests/test_interop.py](tests/test
 - **Baseline scope:** `base_xet_cdc` is a local simulation of content-defined chunking with `zstd-1` per novel chunk (not a live `hf-xet` server run). `base_bitx_zipnn_xor` and `base_ggml_block_xor` are local GGUF re-implementations / byte-accounting estimates without standalone decoders; all baseline code is included in [tools/bench_baselines.py](tools/bench_baselines.py) and [crates/gdelta-core/examples/baseline_bench.rs](crates/gdelta-core/examples/baseline_bench.rs). External tools `reminis` and `tenz` have not yet been benchmarked locally; all comparative ratios are scoped strictly to the baselines reported in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 - **Alias search scope (`v0.3.1`):** `gguf-delta` proposes cross-name aliases when a target tensor name is absent from `base`, differs in shape, or exists in `base` with a different quantization type (selecting the smaller encoding, with a fast `COPY` path for byte-identical matches—improving `05b_R3_awq_imat` from `24.81%` to `11.44%`). Same-name, same-type tensors pair directly without cross-name search, and candidate probing is bounded to semantic pairs (`output.weight` ↔ `token_embd.weight`), matching suffixes, and up to `32` same-shape base tensors.
 - **Scale coverage:** Verified up to `8B` (`6.60 GB`, `> 4 GiB` file offsets) on `Qwen2.5` and `Llama-3.x` architectures; `70B`-class checkpoints have not yet been measured.
-- **Decode throughput ceilings:** Current `apply` throughput (`125–315 MB/s` at `-j 16`) is bounded by the sequential `base` SHA-256 pre-pass, scalar `binary64` tile reconstruction (chosen for cross-architecture bit-exactness), and full destination `sync_all()` on commit.
+- **Decode performance scope:** The older release measured `125–315 MB/s` for `apply -j 16`; these are historical numbers, not current ceilings. The implementation now includes portable prediction/rank improvements and runtime-gated exact SIMD. Full apply still includes base SHA-256 validation, numerical reconstruction, output I/O and destination `sync_all()`; benchmark gains vary by workload and hardware.
 
 ---
 
 ## Documentation
 
 - [docs/WIRE_FORMAT.md](docs/WIRE_FORMAT.md) — Frozen **GDL2 v2** specification and bit-level conformance vectors.
-- [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — Full 12-pair benchmark tables, two-way entropy decomposition, memory scaling experiment, BF16 provenance analysis, and 83-run ablation matrix.
+- [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — Historical 12-pair benchmark tables, two-way entropy decomposition, memory scaling experiment, BF16 provenance analysis, and 83-run ablation matrix.
+- [docs/OPTIMIZATION_VALIDATION.md](docs/OPTIMIZATION_VALIDATION.md) — Current optimization validation and same-host native timing comparisons.
 - [benchmarks/](benchmarks/) — Unmodified JSON measurement logs and dataset SHA-256 manifest.
 
 ---

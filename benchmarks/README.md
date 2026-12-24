@@ -1,6 +1,6 @@
 # Benchmark & Verification Logs
 
-This directory preserves the unmodified JSON logs backing every number reported in [README.md](../README.md) and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). No model weight files (`.gguf`) or patches (`.gdelta`) are committed here; input model provenance is pinned via SHA-256 hashes in [dataset_manifest.json](dataset_manifest.json) and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md).
+This directory preserves the unmodified JSON logs backing the historical release measurements in [README.md](../README.md) and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). The later native optimization results and their CI links are documented in [docs/OPTIMIZATION_VALIDATION.md](../docs/OPTIMIZATION_VALIDATION.md). The reproducible POSIX validation harness is [release_validation/ab.py](release_validation/ab.py). No model weight files (`.gguf`) or patches (`.gdelta`) are committed here; input model provenance is pinned via SHA-256 hashes in [dataset_manifest.json](dataset_manifest.json) and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md).
 
 ## Included Files
 
