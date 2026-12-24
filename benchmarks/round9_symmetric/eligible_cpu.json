@@ -1,0 +1,85 @@
+{
+  "strata": [
+    {
+      "group": "6:6:1:6:15",
+      "records": 154,
+      "bytes": 103499088,
+      "cpu": {
+        "paired_median_pct": 27.07242982502528,
+        "range_pct": [
+          25.72979156467938,
+          27.702532628430344
+        ],
+        "all_positive": true,
+        "baseline_s_est": 1.739372202880769,
+        "fused_s_est": 1.2817410856299143
+      },
+      "wall": {
+        "paired_median_pct": 27.261211484408392,
+        "range_pct": [
+          25.728099559127582,
+          27.711228060622997
+        ],
+        "all_positive": true,
+        "baseline_s_est": 1.744628713026496,
+        "fused_s_est": 1.2824736273559831
+      }
+    },
+    {
+      "group": "8:6:131:6:15",
+      "records": 129,
+      "bytes": 92972880,
+      "cpu": {
+        "paired_median_pct": 34.25393233639252,
+        "range_pct": [
+          33.33660038806564,
+          34.90185411821692
+        ],
+        "all_positive": true,
+        "baseline_s_est": 1.68751686475,
+        "fused_s_est": 1.11682961525
+      },
+      "wall": {
+        "paired_median_pct": 34.247490398769415,
+        "range_pct": [
+          33.337086825982354,
+          34.890412198025935
+        ],
+        "all_positive": true,
+        "baseline_s_est": 1.6876690524999998,
+        "fused_s_est": 1.11699634775
+      }
+    },
+    {
+      "group": "6:6:0:6:15",
+      "records": 86,
+      "bytes": 50845872,
+      "cpu": {
+        "paired_median_pct": 27.43864360134306,
+        "range_pct": [
+          24.54902622258908,
+          48.889602682147896
+        ],
+        "all_positive": true,
+        "baseline_s_est": 0.8622685183970086,
+        "fused_s_est": 0.6252249201542736
+      },
+      "wall": {
+        "paired_median_pct": 27.538620019718387,
+        "range_pct": [
+          24.54793402166504,
+          53.11448760283231
+        ],
+        "all_positive": true,
+        "baseline_s_est": 0.8623827014970086,
+        "fused_s_est": 0.625342254430342
+      }
+    }
+  ],
+  "aggregate_assumption": "Within each stratum, time scales with bytes for two fixed records. Not a full benchmark or confidence interval.",
+  "aggregate_eligible_cpu_reduction_pct": 29.96133761787633,
+  "saved_cpu_s_est": 1.288573181062393,
+  "whole_reference_cpu_s": 6.981102,
+  "whole_reduction_est_pct": 18.45801968030825,
+  "all_weighted_pairs_positive": true
+}

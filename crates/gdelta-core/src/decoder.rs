@@ -7,8 +7,8 @@ use crate::io::{file_sha256, read_at, reject_alias, reopen, StagedFile, BUF_SIZE
 use crate::rans;
 use crate::sha256::Sha256;
 use crate::tile_kernel::{
-    decode_fitting_q6, decode_tile, head_predict, head_restore, Q6_FITTING_HEADER_MODE,
-    Q6_SUB_LUT_LEN,
+    decode_fitting_q6, decode_fitting_symmetric, decode_tile, head_predict, head_restore,
+    Q6_FITTING_HEADER_MODE, Q6_SUB_LUT_LEN,
 };
 use crate::wire::{
     account_envelope, is_zstd, parse_envelope, parse_quant, parse_record, type_info, validate_side,
@@ -139,6 +139,23 @@ fn rank_rows(rm: u8) -> usize {
     phases * if rm & 2 != 0 { 4 } else { 1 }
 }
 
+fn rank_body<'a, 'b>(
+    q: &QuantView<'a>,
+    ranks_buf: &'a mut Vec<u8>,
+    lut_buf: &'b mut Vec<u32>,
+    zstd: &mut ZstdDecoderCtx,
+) -> Result<(&'a [u8], &'b mut [u32])> {
+    let (body, lut_n) = if q.rm & 8 != 0 {
+        (q.ranks, rank_rows(q.rm) * 4096)
+    } else {
+        let ranks = scratch(ranks_buf, q.n)?;
+        zstd.decompress(q.ranks, ranks)?;
+        (&*ranks, 0)
+    };
+    let lut = scratch(lut_buf, lut_n)?;
+    Ok((body, lut))
+}
+
 fn check_frame(data: &[u8], n: usize) -> Result<()> {
     if zstd_preflight(data, false)? != n as u64 {
         return Err(Format("incorrect decoded frame length"));
@@ -183,6 +200,16 @@ impl WorkerArena {
     }
 
     fn quant(&mut self, r: &Record, payload: &[u8], out: Option<&mut [u8]>) -> Result<()> {
+        self.quant_route::<true>(r, payload, out)
+    }
+
+    // The unmodified path remains available to the in-memory paired regression test.
+    fn quant_route<const FUSE_SYMMETRIC: bool>(
+        &mut self,
+        r: &Record,
+        payload: &[u8],
+        out: Option<&mut [u8]>,
+    ) -> Result<()> {
         let q = parse_quant(r, payload)?;
         let ty = type_info(q.t)?;
         let half_n = self.half_planes(&q)?;
@@ -227,6 +254,18 @@ impl WorkerArena {
                 out,
             );
         }
+        if FUSE_SYMMETRIC && matches!(q.t, 2 | 6 | 8) && matches!(q.hm, 2 | 6 | 10) {
+            let (body, lut) = rank_body(&q, &mut self.ranks, &mut self.lut_buf, &mut self.zstd)?;
+            return decode_fitting_symmetric(
+                &q,
+                base,
+                side,
+                &self.logical[..half_n],
+                body,
+                lut,
+                out,
+            );
+        }
         let width = q.width as usize;
         let headers = scratch(&mut self.hdr_buf, q.blocks * ty.hs)?;
         let pred = scratch(&mut self.predictions, sub_n)?;
@@ -256,14 +295,7 @@ impl WorkerArena {
             }
             head_restore(q.t, q.n, q.hm, headers, pred, logical)?;
         }
-        let (body, lut_n) = if q.rm & 8 != 0 {
-            (q.ranks, rank_rows(q.rm) * 4096)
-        } else {
-            let ranks = scratch(&mut self.ranks, q.n)?;
-            self.zstd.decompress(q.ranks, ranks)?;
-            (&*ranks, 0)
-        };
-        let lut = scratch(&mut self.lut_buf, lut_n)?;
+        let (body, lut) = rank_body(&q, &mut self.ranks, &mut self.lut_buf, &mut self.zstd)?;
         decode_tile(
             q.bt, q.t, q.wm, q.rm, q.n, width, base, side, headers, body, lut, out,
         )
@@ -1061,3 +1093,7 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[path = "decoder/symmetric_real_gate.rs"]
+mod symmetric_real_gate;

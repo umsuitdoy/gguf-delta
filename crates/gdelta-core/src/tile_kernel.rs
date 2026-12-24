@@ -765,6 +765,74 @@ pub(crate) fn decode_fitting_q6(
     sub.finish()
 }
 
+/// Decode mode-2 Q4_0/Q5_0/Q8_0 in one prediction pass. Half deltas have
+/// already been entropy-decoded into two byte planes. No subscale stream is
+/// present; the target grid must be built from the restored half (not the fit).
+pub(crate) fn decode_fitting_symmetric(
+    q: &QuantView<'_>,
+    base: &[u8],
+    side: &[u8],
+    half_planes: &[u8],
+    body: &[u8],
+    lut: &mut [u32],
+    target: &mut [u8],
+) -> Result<()> {
+    let rows = check_rm(q.rm)?;
+    let a = Tile::new(q.bt, q.t, q.wm, q.n, q.width as usize, base, side)?;
+    if !matches!(q.t, 2 | 6 | 8)
+        || !matches!(q.hm, 2 | 6 | 10)
+        || q.blocks != q.n / 32
+        || half_planes.len() != 2 * q.blocks
+        || !q.h2.is_empty()
+        || target.len() != q.blocks * a.z.stride
+    {
+        return Err(Format("invalid fitting symmetric tile"));
+    }
+    let (lo, hi) = half_planes.split_at(q.blocks);
+    let mut work = Scratch::new();
+    let mut restore = |mut i: usize, end: usize, mut ans: Option<&mut StripeDecoder<'_>>| {
+        while i < end {
+            let count = a.chunk(i, end);
+            a.predict(i, &mut work.x[..count], &mut work.gb);
+            let mut headers = [0; 16];
+            let h = &mut headers[..2 * (count / 32)];
+            for (j, (x, head)) in work.x[..count]
+                .as_chunks::<32>()
+                .0
+                .iter()
+                .zip(h.as_chunks_mut::<2>().0)
+                .enumerate()
+            {
+                let row = i / 32 + j;
+                let raw = u16::from_le_bytes([lo[row], hi[row]]);
+                let pred = quant::symmetric_fit_half(q.t, x);
+                *head = unkey(decode_zigmod(raw, key(pred), u16::MAX)).to_le_bytes();
+            }
+            a.restore_chunk(
+                q.rm,
+                i,
+                count,
+                h,
+                body,
+                ans.as_deref_mut(),
+                target,
+                &mut work,
+            )?;
+            i += count;
+        }
+        Ok(())
+    };
+    if q.rm & 8 != 0 {
+        rans::visit_stripes(body, q.n, a.z.k, rows, lut, |i, end, d| {
+            restore(i, end, Some(d))
+        })
+    } else if body.len() == q.n {
+        restore(0, q.n, None)
+    } else {
+        Err(Format("invalid raw rank stream length"))
+    }
+}
+
 /// Fused decode. Headers must already be physically reconstructed. For
 /// rm&8, body includes the complete rANS model; otherwise pass raw ranks.
 pub fn decode_tile(
@@ -1245,3 +1313,7 @@ mod strict_coords_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "symmetric_header_tests.rs"]
+mod symmetric_header_tests;

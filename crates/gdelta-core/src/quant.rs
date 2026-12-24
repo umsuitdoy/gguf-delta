@@ -389,6 +389,33 @@ fn q6_scale(x: &[f64]) -> f64 {
     ratio(sum16(&a), sum16(&b))
 }
 
+#[inline]
+fn sanitize_fit(x: f64) -> f64 {
+    const BOUND: f64 = (1u64 << 60) as f64;
+    if x == 0.0 || !x.is_finite() {
+        0.0
+    } else {
+        x.clamp(-BOUND, BOUND)
+    }
+}
+
+/// The one binary16 scale in a non-K symmetric 32-weight block. Sanitize
+/// *before* comparing, so equal clipped magnitudes retain the first sign.
+#[inline]
+pub(crate) fn symmetric_fit_half(t: u8, pred: &[f64; 32]) -> u16 {
+    let p = pred
+        .iter()
+        .copied()
+        .map(sanitize_fit)
+        .fold(0.0_f64, |p, x| if x.abs() > p.abs() { x } else { p });
+    ahalf(match t {
+        2 => p / -8.0,
+        6 => p / -16.0,
+        8 => p.abs() / 127.0,
+        _ => unreachable!("not a symmetric non-K type"),
+    })
+}
+
 /// Cache the fit so plain, true-anchored, and F=2 restoration need at
 /// most one analytical solve per target block.
 pub(crate) struct Fit {
@@ -419,15 +446,10 @@ impl Fit {
     // versions; the target feature only changes how rounding is lowered.
     #[inline(always)]
     pub(crate) fn new_core(t: u8, pred: &[f64]) -> Self {
-        const BOUND: f64 = (1u64 << 60) as f64;
         let mut buf = [0.0; 256];
         let x = &mut buf[..pred.len()];
         for (a, &v) in x.iter_mut().zip(pred) {
-            *a = if v == 0.0 || !v.is_finite() {
-                0.0
-            } else {
-                v.clamp(-BOUND, BOUND)
-            };
+            *a = sanitize_fit(v);
         }
         let mut h = [0; 18];
         let mut s = [0.0; 16];
