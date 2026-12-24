@@ -360,6 +360,21 @@ fn cells(x: &[f64], levels: i32) -> (f64, f64) {
     let sx = sum32(&wx);
     let sqq = sum32(&wqq);
     let sxq = sum32(&wxq);
+    finish_cells(s0, m0, sw, sq, sx, sqq, sxq)
+}
+
+/// Keep the exact scalar weighted-fit solve identical after both
+/// implementations have produced the five frozen reduction results.
+#[inline]
+pub(crate) fn finish_cells(
+    s0: f64,
+    m0: f64,
+    sw: f64,
+    sq: f64,
+    sx: f64,
+    sqq: f64,
+    sxq: f64,
+) -> (f64, f64) {
     let den = sw * sqq - sq * sq;
     let mut s = ratio(sw * sxq - sx * sq, den);
     let mut m = ratio(s * sq - sx, sw);
@@ -432,7 +447,23 @@ impl Fit {
         Self { h, s, m: [0.0; 8] }
     }
 
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn from_k_cells(s: [f64; 16], m: [f64; 8]) -> Self {
+        let mut h = [0; 18];
+        let d = s.iter().copied().fold(0.0, f64::max) / 63.0;
+        let bias = m.iter().copied().fold(0.0, f64::max) / 63.0;
+        h[..2].copy_from_slice(&ahalf(d).to_le_bytes());
+        h[2..4].copy_from_slice(&ahalf(bias).to_le_bytes());
+        Self { h, s, m }
+    }
+
     pub(crate) fn new(t: u8, pred: &[f64]) -> Self {
+        #[cfg(target_arch = "x86_64")]
+        if matches!(t, 12 | 13) {
+            if let Some(fit) = crate::strict_x86::fit_k_cells(t, pred) {
+                return fit;
+            }
+        }
         #[cfg(target_arch = "x86_64")]
         if t == 14 {
             if let Some(fit) = crate::strict_x86::fit_q6(pred) {
@@ -951,6 +982,188 @@ mod tests {
                 assert_eq!(expected, actual);
             }
         }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn same_k_cell_fit(t: u8, x: &[f64; 256]) {
+        let a = Fit::new_core(t, x);
+        let b = crate::strict_x86::fit_k_cells_test(t, x);
+        let dispatched = Fit::new(t, x);
+        for other in [b, dispatched] {
+            assert_eq!(a.h, other.h, "half t={t}");
+            assert_eq!(
+                a.s.map(f64::to_bits),
+                other.s.map(f64::to_bits),
+                "scale t={t}"
+            );
+            assert_eq!(
+                a.m.map(f64::to_bits),
+                other.m.map(f64::to_bits),
+                "offset t={t}"
+            );
+            let anchors = [0, 0x8000, 1, 0x8001, 0x3c00, 0xbc00, 0x7e55, 0xfc00, 0x7bff];
+            for d in anchors {
+                for dm in anchors {
+                    let mut anchor = [0u8; 16];
+                    anchor[..2].copy_from_slice(&(d as u16).to_le_bytes());
+                    anchor[2..4].copy_from_slice(&(dm as u16).to_le_bytes());
+                    for truth in [None, Some(anchor.as_slice())] {
+                        let mut h0 = [0u8; 16];
+                        let mut h1 = [0u8; 16];
+                        a.write(t, truth, &mut h0);
+                        other.write(t, truth, &mut h1);
+                        assert_eq!(h0, h1, "physical t={t} d={d} dm={dm}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn strict_k_cells_hostile_scalar_parity() {
+        if !crate::strict_x86::has_avx2_coords() {
+            return;
+        }
+        let mut seed = 0x36bf1a0d4a115a4bu64;
+        for t in [12, 13] {
+            let levels = if t == 12 { 15.0 } else { 31.0 };
+            // Independent proof-review counterexamples: positive, signed-zero,
+            // and negative-only extrema retain the +0 seed; tiny spans may
+            // underflow the scale or round to one subnormal, requiring clamp.
+            let u = f64::from_bits(1);
+            let tiny = std::array::from_fn(|i| if i % 32 == 0 { -u } else { 0.0 });
+            let scalar = Fit::new_core(t, &tiny);
+            assert_eq!(scalar.s[0].to_bits(), 0);
+            assert_eq!(scalar.m[0].to_bits(), 1);
+            same_k_cell_fit(t, &tiny);
+            let top = if t == 12 { 22u64 } else { 46u64 };
+            let over = std::array::from_fn(|i| {
+                if i % 32 == 0 {
+                    f64::from_bits(top)
+                } else {
+                    f64::from_bits((i % 3) as u64)
+                }
+            });
+            same_k_cell_fit(t, &over);
+            for step in 0..3 {
+                let halves = std::array::from_fn(|i| {
+                    if i % 32 == 0 {
+                        2.0 * levels
+                    } else if i % 32 == 31 {
+                        0.0
+                    } else {
+                        let v = 2.0 * ((i % 32) as f64 % levels) + 1.0;
+                        f64::from_bits((v.to_bits() as i64 + step - 1) as u64)
+                    }
+                });
+                same_k_cell_fit(t, &halves);
+            }
+            for case in 0..1024 {
+                let x = std::array::from_fn(|j| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    let z = (seed >> 32) as i32;
+                    match case % 16 {
+                        0 => f64::from_bits(seed),
+                        1 => [
+                            f64::NAN,
+                            f64::INFINITY,
+                            f64::NEG_INFINITY,
+                            0.0,
+                            -0.0,
+                            1e100,
+                            -1e100,
+                            f64::from_bits(1),
+                            -f64::from_bits(1),
+                        ][j % 9],
+                        2 => -0.0,
+                        3 => f64::from_bits((j % 5) as u64),
+                        4 => [-f64::from_bits(1), f64::from_bits(1)][j % 2],
+                        5 => [-1e100, 1e100, 0.0, (1u64 << 60) as f64][j % 4],
+                        6 => 0.5,
+                        7 => -0.5,
+                        8 | 9 | 10 => {
+                            // Exactly unit slope from endpoints; weighted
+                            // samples exercise ties and adjacent f64 values.
+                            match j % 32 {
+                                0 => 0.0,
+                                31 => levels,
+                                p => {
+                                    let v = (p as f64 % levels) + 0.5;
+                                    match case % 16 {
+                                        8 => v,
+                                        9 => f64::from_bits(v.to_bits() - 1),
+                                        _ => f64::from_bits(v.to_bits() + 1),
+                                    }
+                                }
+                            }
+                        }
+                        11 => (z as f64).abs() * 1e-9,
+                        12 => -(z as f64).abs() * 1e-9,
+                        13 => (z as f64) * 1e-100,
+                        14 => (z as f64) * 1e9,
+                        _ => (z as f64) * 0.00001,
+                    }
+                });
+                same_k_cell_fit(t, &x);
+            }
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    #[ignore = "local retained real prediction input"]
+    fn strict_k_cells_real_gate() {
+        assert!(crate::strict_x86::has_avx2_coords());
+        let data = std::fs::read(std::env::var_os("GDELTA_KCELLS_INPUT").unwrap()).unwrap();
+        let (rows, tail) = data.as_chunks::<2048>();
+        assert!(tail.is_empty() && !rows.is_empty());
+        let inputs: Vec<[f64; 256]> = rows
+            .iter()
+            .map(|r| {
+                std::array::from_fn(|j| f64::from_le_bytes(r[j * 8..j * 8 + 8].try_into().unwrap()))
+            })
+            .collect();
+        let mode = std::env::var("GDELTA_KCELLS_MODE").unwrap_or("check".into());
+        let t = std::env::var("GDELTA_KCELLS_TYPE")
+            .ok()
+            .map(|s| s.parse().unwrap())
+            .unwrap_or(12u8);
+        if mode == "check" {
+            for x in &inputs {
+                same_k_cell_fit(t, x);
+            }
+            println!("KCELL_CHECK {t} {}", inputs.len());
+            return;
+        }
+        assert!(matches!(mode.as_str(), "A" | "B"));
+        let repeats: usize = std::env::var("GDELTA_KCELLS_REPS")
+            .unwrap_or("8".into())
+            .parse()
+            .unwrap();
+        let now = std::time::Instant::now();
+        let mut sum = 0u64;
+        for _ in 0..repeats {
+            for x in &inputs {
+                let x = std::hint::black_box(x);
+                let fit = if mode == "A" {
+                    Fit::new_core(t, x)
+                } else {
+                    crate::strict_x86::fit_k_cells_test(t, x)
+                };
+                let f = std::hint::black_box(fit);
+                sum = sum
+                    .wrapping_add(f.s[0].to_bits())
+                    .wrapping_add(f.m[7].to_bits());
+            }
+        }
+        std::hint::black_box(sum);
+        println!(
+            "KCELL_TIMING {mode} {t} {} {} {}",
+            inputs.len() * repeats,
+            now.elapsed().as_nanos(),
+            sum
+        );
     }
 
     #[test]

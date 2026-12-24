@@ -555,3 +555,120 @@ fn project_ell20_avx<const TRANSPOSE: bool>(
 ) {
     crate::weight_fit::project_fixed::<TRANSPOSE, 20>(delta, width, q, z);
 }
+
+// K-affine groups differ from Q6: finite extrema (not a signed first
+// magnitude peak), and five weighted moments, each with its exact sum32 tree.
+pub(crate) fn fit_k_cells(t: u8, pred: &[f64]) -> Option<Fit> {
+    if !matches!(t, 12 | 13) || !has_avx2_coords() {
+        return None;
+    }
+    let pred: &[f64; 256] = pred.try_into().ok()?;
+    // SAFETY: complete runtime feature guard and shape above.
+    Some(unsafe { fit_k_cells_avx2(t, pred) })
+}
+
+#[cfg(test)]
+pub(crate) fn fit_k_cells_test(t: u8, pred: &[f64; 256]) -> Fit {
+    assert!(matches!(t, 12 | 13) && has_avx2_coords());
+    unsafe { fit_k_cells_avx2(t, pred) }
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn cell_codes(v: __m256d, m0: __m256d, s0: __m256d, levels: __m256d) -> __m256d {
+    let u = _mm256_div_pd(_mm256_add_pd(v, m0), s0);
+    let clipped = _mm256_min_pd(levels, _mm256_max_pd(_mm256_setzero_pd(), u));
+    let q = _mm256_round_pd::<{ _MM_FROUND_TO_NEAREST_INT }>(clipped);
+    // Inputs/denominator proved finite and clipped in [0,31].
+    // Preserve baseline integer round-trip (including its positive zero).
+    _mm256_cvtepi32_pd(_mm256_cvttpd_epi32(q))
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn sum32_partials(a: &[f64; 4]) -> f64 {
+    // Four adjacent 8-weight trees; the exact top two levels of sum32.
+    (a[0] + a[1]) + (a[2] + a[3])
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn cells_group_avx2(group: &[f64; 32], levels: f64) -> (f64, f64) {
+    let zero = _mm256_setzero_pd();
+    let mut xs = [zero; 8];
+    let mut lows = zero;
+    let mut highs = zero;
+    for (dst, raw) in xs.iter_mut().zip(group.as_chunks::<4>().0) {
+        // SAFETY: raw is exactly four f64 values.
+        let v = sanitize_q6_avx2(unsafe { _mm256_loadu_pd(raw.as_ptr()) });
+        *dst = v;
+        lows = _mm256_min_pd(lows, v);
+        highs = _mm256_max_pd(highs, v);
+    }
+    // Sanitization removes NaNs and canonicalizes all zeros. All extrema
+    // compare equal bitwise when they tie, regardless of lane/tree order.
+    let lo2 = _mm_min_pd(
+        _mm256_castpd256_pd128(lows),
+        _mm256_extractf128_pd::<1>(lows),
+    );
+    let hi2 = _mm_max_pd(
+        _mm256_castpd256_pd128(highs),
+        _mm256_extractf128_pd::<1>(highs),
+    );
+    let lo = _mm_cvtsd_f64(_mm_min_sd(lo2, _mm_unpackhi_pd(lo2, lo2)));
+    let hi = _mm_cvtsd_f64(_mm_max_sd(hi2, _mm_unpackhi_pd(hi2, hi2)));
+    let s0 = (hi - lo) / levels;
+    let m0 = -lo;
+    if s0 == 0.0 {
+        // All q, wq and wqq are zero under ratio's zero-denominator rule;
+        // den and the strictly compared acceptance threshold are both zero,
+        // so the original always returns exactly s0,m0 (including -0).
+        return (s0, m0);
+    }
+    let floor = _mm256_set1_pd((-lo).max(hi) / 16.0);
+    let denom = _mm256_set1_pd(s0);
+    let offset = _mm256_set1_pd(m0);
+    let limit = _mm256_set1_pd(levels);
+    let sign = _mm256_set1_pd(-0.0);
+    let mut w = [0.0; 4];
+    let mut wq = [0.0; 4];
+    let mut wx = [0.0; 4];
+    let mut wqq = [0.0; 4];
+    let mut wxq = [0.0; 4];
+    for (i, xy) in xs.as_chunks::<2>().0.iter().enumerate() {
+        let [a, b] = *xy;
+        let qa = cell_codes(a, offset, denom, limit);
+        let qb = cell_codes(b, offset, denom, limit);
+        let wa = _mm256_max_pd(floor, _mm256_andnot_pd(sign, a));
+        let wb = _mm256_max_pd(floor, _mm256_andnot_pd(sign, b));
+        let wqa = _mm256_mul_pd(wa, qa);
+        let wqb = _mm256_mul_pd(wb, qb);
+        // Preserve w*q before its two products, not algebraically changed
+        // w*(q*q) or w*(x*q); preserve all adjacent-pair reduction levels.
+        w[i] = sum8_q6_avx2(wa, wb);
+        wq[i] = sum8_q6_avx2(wqa, wqb);
+        wx[i] = sum8_q6_avx2(_mm256_mul_pd(wa, a), _mm256_mul_pd(wb, b));
+        wqq[i] = sum8_q6_avx2(_mm256_mul_pd(wqa, qa), _mm256_mul_pd(wqb, qb));
+        wxq[i] = sum8_q6_avx2(_mm256_mul_pd(wqa, a), _mm256_mul_pd(wqb, b));
+    }
+    crate::quant::finish_cells(
+        s0,
+        m0,
+        sum32_partials(&w),
+        sum32_partials(&wq),
+        sum32_partials(&wx),
+        sum32_partials(&wqq),
+        sum32_partials(&wxq),
+    )
+}
+
+#[target_feature(enable = "avx2")]
+fn fit_k_cells_avx2(t: u8, pred: &[f64; 256]) -> Fit {
+    let levels = if t == 12 { 15.0 } else { 31.0 };
+    let mut s = [0.0; 16];
+    let mut m = [0.0; 8];
+    for (i, group) in pred.as_chunks::<32>().0.iter().enumerate() {
+        (s[i], m[i]) = cells_group_avx2(group, levels);
+    }
+    Fit::from_k_cells(s, m)
+}
