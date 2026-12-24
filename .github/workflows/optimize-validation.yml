@@ -22,7 +22,6 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
-      CARGO_TARGET_DIR: ${{ runner.temp }}/gdelta-validation-target
       RUSTFLAGS: ""
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +38,7 @@ jobs:
           uname -a
           if [[ "$RUNNER_OS" == "macOS" ]]; then sysctl -n machdep.cpu.brand_string || true; sysctl -n hw.logicalcpu; else lscpu; fi
           df -h "$RUNNER_TEMP"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/gdelta-validation-target" >> "$GITHUB_ENV"
           rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
           rustc +1.99.0 --version
           cargo +1.99.0 --version
