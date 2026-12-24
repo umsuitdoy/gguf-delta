@@ -709,7 +709,7 @@ mod tests {
                     };
                     if case > 4 {
                         let skip = if wm == 3 { 3 } else { 0 };
-                        for b in side[skip..].chunks_exact_mut(2) {
+                        for b in side[skip..].as_chunks_mut::<2>().0 {
                             let w = [0x7bffu16, 0xfbff, 1, 0x8001, 0, 0x8000, 0x3c00, 0xbc00]
                                 [(next() >> 29) as usize];
                             b.copy_from_slice(&w.to_le_bytes());
@@ -1082,7 +1082,7 @@ mod tests {
                         5 => [-1e100, 1e100, 0.0, (1u64 << 60) as f64][j % 4],
                         6 => 0.5,
                         7 => -0.5,
-                        8 | 9 | 10 => {
+                        8..=10 => {
                             // Exactly unit slope from endpoints; weighted
                             // samples exercise ties and adjacent f64 values.
                             match j % 32 {

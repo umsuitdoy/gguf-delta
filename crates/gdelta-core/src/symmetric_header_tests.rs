@@ -89,7 +89,7 @@ fn fixture(bt: u8, t: u8, wm: u8, rm: u8, width: usize, n: usize, stripe: usize,
     let mut planes = vec![0; blocks * 2];
     for (i, (h, p)) in target
         .chunks_exact(ts.stride)
-        .zip(pred.chunks_exact(2))
+        .zip(pred.as_chunks::<2>().0)
         .enumerate()
     {
         let d = encode_zigmod(key(word(h)), key(word(p)), u16::MAX).to_le_bytes();
