@@ -828,7 +828,9 @@ mod tests {
         let mut half_bytes = vec![0; 2 * blocks];
         let mut target = vec![0; blocks * z.stride];
         for (i, (x, dst)) in x
-            .chunks_exact(256)
+            .as_chunks::<256>()
+            .0
+            .iter()
             .zip(target.chunks_exact_mut(z.stride))
             .enumerate()
         {
