@@ -211,7 +211,11 @@ fn report(c: &Command, s: &PatchStats, secs: f64) {
     } else {
         0.0
     };
-    let ratio = (s.target_bytes != 0).then(|| 100.0 * s.patch_bytes as f64 / s.target_bytes as f64);
+    let ratio = if s.target_bytes != 0 {
+        Some(100.0 * s.patch_bytes as f64 / s.target_bytes as f64)
+    } else {
+        None
+    };
     let base = if s.kind == 2 && c.verb != "diff" {
         String::from("null")
     } else {
