@@ -42,14 +42,51 @@ jobs:
           rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
           rustc +1.99.0 --version
           cargo +1.99.0 --version
-      - name: Source and native Rust correctness
+      - name: Format
+        shell: bash
+        run: cargo +1.99.0 fmt --all -- --check
+      - name: Native Rust tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/validation-results"
+          log="$RUNNER_TEMP/validation-results/rust-tests.log"
+          if cargo +1.99.0 test --workspace --release --locked > "$log" 2>&1; then
+            cat "$log"
+          else
+            cat "$log"
+            python3 - "$log" <<'PY'
+          import pathlib, sys
+          lines=pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          for line in lines[-30:]:
+              if line.strip():
+                  print("::error::"+line.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))
+          PY
+            exit 1
+          fi
+      - name: Native Clippy
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/validation-results/clippy.log"
+          if cargo +1.99.0 clippy --workspace --all-targets --locked --message-format short -- -D warnings > "$log" 2>&1; then
+            cat "$log"
+          else
+            cat "$log"
+            python3 - "$log" <<'PY'
+          import pathlib, sys
+          lines=pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          for line in lines[-30:]:
+              if line.strip():
+                  print("::error::"+line.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))
+          PY
+            exit 1
+          fi
+      - name: Source unsafe allowlist
         shell: bash
         run: |
           set -euo pipefail
           git rev-parse HEAD
-          cargo +1.99.0 fmt --all -- --check
-          cargo +1.99.0 test --workspace --release --locked
-          cargo +1.99.0 clippy --workspace --all-targets --locked -- -D warnings
           python3 - <<'PY'
           import ast, pathlib, re
           path = pathlib.Path("tests/test_interop.py")
