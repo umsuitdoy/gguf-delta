@@ -4,6 +4,31 @@
 //! on unsupported CPUs and all other architectures.
 
 use crate::{quant::Fit, tile_kernel::Scratch};
+use std::is_x86_feature_detected;
+
+// rustc may use every feature implied by a target_feature, even when the
+// input is a VM that exposes independently masked CPUID feature bits.
+// SSE2 and earlier are part of the supported x86_64 baseline.
+macro_rules! sse41_chain {
+    ($has:ident) => {
+        $has!("sse4.1") && $has!("ssse3") && $has!("sse3")
+    };
+}
+macro_rules! avx_chain {
+    ($has:ident) => {
+        $has!("avx") && $has!("sse4.2") && sse41_chain!($has)
+    };
+}
+
+#[inline]
+pub(crate) fn has_sse41_kernels() -> bool {
+    sse41_chain!(is_x86_feature_detected)
+}
+
+#[inline]
+fn has_avx_kernels() -> bool {
+    avx_chain!(is_x86_feature_detected)
+}
 
 #[inline]
 pub(crate) fn coords(work: &mut Scratch, n: usize, rm: u8, max: u8) -> bool {
@@ -17,7 +42,7 @@ pub(crate) fn coords(work: &mut Scratch, n: usize, rm: u8, max: u8) -> bool {
         unsafe { coords_avx2(work, n, rm, max) };
         return true;
     }
-    if !std::is_x86_feature_detected!("sse4.1") {
+    if !has_sse41_kernels() {
         return false;
     }
     // SAFETY: every instruction in this target-feature function is supported
@@ -38,26 +63,16 @@ pub(crate) fn has_avx512_coords() -> bool {
     // a VM with independently masked CPUID flags takes the old fallback.
     std::is_x86_feature_detected!("avx512f")
         && std::is_x86_feature_detected!("avx512dq")
-        && std::is_x86_feature_detected!("avx2")
-        && std::is_x86_feature_detected!("avx")
         && std::is_x86_feature_detected!("f16c")
         && std::is_x86_feature_detected!("fma")
-        && std::is_x86_feature_detected!("sse4.2")
-        && std::is_x86_feature_detected!("sse4.1")
-        && std::is_x86_feature_detected!("ssse3")
-        && std::is_x86_feature_detected!("sse3")
+        && has_avx2_coords()
 }
 
 #[inline]
 pub(crate) fn has_avx2_coords() -> bool {
     // rustc +avx2 on stock Linux/MSVC x86_64 implies these extensions.
     // Unlike AVX512, this leaf does not need F16C or FMA.
-    std::is_x86_feature_detected!("avx2")
-        && std::is_x86_feature_detected!("avx")
-        && std::is_x86_feature_detected!("sse4.2")
-        && std::is_x86_feature_detected!("sse4.1")
-        && std::is_x86_feature_detected!("ssse3")
-        && std::is_x86_feature_detected!("sse3")
+    std::is_x86_feature_detected!("avx2") && has_avx_kernels()
 }
 
 #[cfg(test)]
@@ -181,7 +196,7 @@ pub(crate) fn kernel_cpu_time() -> f64 {
 #[cfg(test)]
 #[inline]
 pub(crate) fn coords_sse_test(work: &mut Scratch, n: usize, rm: u8, max: u8) {
-    assert!(std::is_x86_feature_detected!("sse4.1"));
+    assert!(has_sse41_kernels());
     unsafe { coords_sse41(work, n, rm, max) };
 }
 #[cfg(test)]
@@ -276,7 +291,7 @@ pub(crate) fn fit_q6(pred: &[f64]) -> Option<Fit> {
         // SAFETY: same complete guard as the AVX2 rank-coordinate leaf.
         return Some(unsafe { fit_q6_avx2(pred.try_into().unwrap()) });
     }
-    if !std::is_x86_feature_detected!("sse4.1") {
+    if !has_sse41_kernels() {
         return None;
     }
     // SAFETY: the wrapper above checked SSE4.1 before invoking the kernel.
@@ -290,7 +305,7 @@ fn fit_q6_sse41(pred: &[f64]) -> Fit {
 
 #[cfg(test)]
 pub(crate) fn fit_q6_sse_test(pred: &[f64]) -> Fit {
-    assert!(std::is_x86_feature_detected!("sse4.1"));
+    assert!(has_sse41_kernels());
     unsafe { fit_q6_sse41(pred) }
 }
 #[cfg(test)]
@@ -514,7 +529,7 @@ fn fit_q6_avx2(pred: &[f64; 256]) -> Fit {
 
 #[inline]
 pub(crate) fn subscales_q6(fit: &Fit, true_h: Option<&[u8]>, q: &mut [u8]) -> bool {
-    if !std::is_x86_feature_detected!("sse4.1") {
+    if !has_sse41_kernels() {
         return false;
     }
     // SAFETY: the wrapper above checked SSE4.1 before invoking the kernel.
@@ -537,7 +552,7 @@ pub(crate) fn project_ell20<const TRANSPOSE: bool>(
     q: &mut [f64],
     z: &mut [f64],
 ) -> bool {
-    if !std::is_x86_feature_detected!("avx") {
+    if !has_avx_kernels() {
         return false;
     }
     // SAFETY: AVX runtime detection above includes operating-system vector
@@ -671,4 +686,21 @@ fn fit_k_cells_avx2(t: u8, pred: &[f64; 256]) -> Fit {
         (s[i], m[i]) = cells_group_avx2(group, levels);
     }
     Fit::from_k_cells(s, m)
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    #[test]
+    fn independently_masked_low_features_force_fallback() {
+        let names = ["sse3", "ssse3", "sse4.1", "sse4.2", "avx"];
+        for mask in 0u32..32 {
+            macro_rules! present {
+                ($feature:literal) => {
+                    mask & (1 << names.iter().position(|&n| n == $feature).unwrap()) != 0
+                };
+            }
+            assert_eq!(sse41_chain!(present), mask & 0b00111 == 0b00111);
+            assert_eq!(avx_chain!(present), mask == 0b11111);
+        }
+    }
 }

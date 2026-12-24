@@ -193,7 +193,7 @@ Key empirical takeaways:
 
 ## Security & Integrity Model
 
-- **Memory safety:** `#![forbid(unsafe_code)]` is enforced on the CLI binary and every codec module (`wire`, `numeric`, `quant`, `rans`, `tile_kernel`, `gguf`, `weight_fit`, `encoder`, `decoder`). `unsafe` is confined strictly to three low-level modules: `zstd_codec.rs` (Zstd FFI), `sha256.rs` (hardware-checked SHA-NI / portable fallback), and `io.rs` (Win32/POSIX positional file I/O).
+- **Memory safety:** The CLI and the numerical, tile, quantization, rANS, weight-fit and GGUF modules use `#![forbid(unsafe_code)]`. The supplementary source scan permits `unsafe` in only four named modules: `zstd_codec.rs` (Zstd FFI), `sha256.rs` (hardware-checked SHA-NI), `io.rs` (platform file I/O), and `strict_x86.rs` (runtime-gated x86-64 numerical kernels with bounded unaligned loads, plus a Linux test-only clock). Unsupported instruction sets use portable codec paths. This source scan supplements native builds and byte-exact interoperability tests; it is not a proof of memory safety.
 - **Atomic staging:** `apply` writes reconstructed bytes to a staging file in the destination directory, verifies full size and SHA-256 before committing, and removes staging files on error without touching an existing destination file.
 - **Authenticity vs. corruption detection:** Embedded GDL2 hashes detect transport or storage corruption, not malicious publishers. Bare Zstd escapes (`< 17,600 B`) carry no embedded digest. For untrusted patches, always pass both `--expected-target-sha256` (from a separately trusted manifest) and `--max-output-bytes`.
 

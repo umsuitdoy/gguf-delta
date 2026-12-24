@@ -1156,7 +1156,7 @@ mod strict_coords_tests {
     }
     #[test]
     fn wide_coords_irregular_inputs_and_partial_chunks() {
-        if !std::is_x86_feature_detected!("sse4.1") {
+        if !crate::strict_x86::has_sse41_kernels() {
             return;
         }
         // The real internal quantized input domain is finite and dyadic.
@@ -1250,7 +1250,7 @@ mod strict_coords_tests {
 
     #[test]
     fn sse41_coords_is_scalar_exact() {
-        if !std::is_x86_feature_detected!("sse4.1") {
+        if !crate::strict_x86::has_sse41_kernels() {
             return;
         }
         let phases = [

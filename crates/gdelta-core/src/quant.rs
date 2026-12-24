@@ -912,7 +912,7 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn sse41_q6_fit_is_scalar_exact() {
-        if !std::is_x86_feature_detected!("sse4.1") {
+        if !crate::strict_x86::has_sse41_kernels() {
             return;
         }
         let mut seed = 0x1234abcd_baddcafe_u64;

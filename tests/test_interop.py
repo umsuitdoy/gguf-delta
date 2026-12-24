@@ -300,8 +300,10 @@ def portable_sources():
     root = ROOT / "crates"
     files = sorted(root.rglob("*.rs"))
     assert files
-    ffi = {"gdelta-core/src/zstd_codec.rs", "gdelta-core/src/sha256.rs",
-           "gdelta-core/src/io.rs"}
+    allowed_unsafe = {
+        "gdelta-core/src/zstd_codec.rs", "gdelta-core/src/sha256.rs",
+        "gdelta-core/src/io.rs", "gdelta-core/src/strict_x86.rs",
+    }
     touched = set()
     for path in files:
         rel = path.relative_to(root).as_posix()
@@ -309,7 +311,7 @@ def portable_sources():
         src = re.sub(r"//[^\n]*|/\*.*?\*/", "", src, flags=re.S)
         assert not re.search(r"\bmul_add\s*\(", src), rel
         if re.search(r"\bunsafe\b", src):
-            assert rel in ffi, rel
+            assert rel in allowed_unsafe, rel
             touched.add(rel)
     print("Rust source checks:", len(files), "files; no explicit FMA; unsafe locations:",
           ", ".join(sorted(touched)), "(not an MSVC build)")

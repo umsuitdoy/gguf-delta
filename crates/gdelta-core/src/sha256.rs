@@ -39,6 +39,7 @@ pub fn sha_ni_available() -> bool {
         std::is_x86_feature_detected!("sha")
             && std::is_x86_feature_detected!("sse4.1")
             && std::is_x86_feature_detected!("ssse3")
+            && std::is_x86_feature_detected!("sse3")
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
