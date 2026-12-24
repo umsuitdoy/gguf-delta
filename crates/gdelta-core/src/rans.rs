@@ -492,7 +492,7 @@ pub fn estimate(hist: &[u32], n: usize, k: usize, rows: usize, stripe: usize) ->
 }
 
 /// Use the histogram from the fused rank pass. The caller owns and reuses
-/// the model+payload buffer. No per-stripe renormalization scratch needed.
+/// the model+payload buffer. Up to one 64 KiB scratch buffer serves every stripe.
 pub fn encode_hist(
     sym: &[u8],
     ctx: &[u8],
@@ -512,11 +512,13 @@ pub fn encode_hist(
     let stripes = n.div_ceil(stripe);
     out.reserve(20 * stripes + 2 * n);
     out.resize(dir + 4 * stripes, 0);
+    let mut back = vec![0u8; 2 * n.min(stripe)];
     let mut seen = 0u64;
     for (i, (a, c)) in sym.chunks(stripe).zip(ctx.chunks(stripe)).enumerate() {
         let offset = out.len();
         let mut x = [L; 4];
         out.resize(offset + 16, 0);
+        let mut pos = back.len();
         for (j, (&s, &r)) in a.iter().zip(c).enumerate().rev() {
             let (r, s) = (usize::from(r), usize::from(s));
             if r >= rows || s >= k {
@@ -529,10 +531,15 @@ pub fn encode_hist(
                 return Err(Format("missing rANS symbol frequency"));
             }
             let v = &mut x[j & 3];
-            while *v >= f << 19 {
-                out.push(*v as u8);
-                *v >>= 8;
-            }
+            // L <= state < L*256, 1 <= f <= 4096: at most two
+            // bytes are emitted. Every unprocessed symbol still owns space
+            // for two bytes, even when the speculative store commits neither.
+            let state = *v;
+            let limit = f << 19;
+            let count = usize::from(state >= limit) + usize::from((state >> 8) >= limit);
+            back[pos - 2..pos].copy_from_slice(&(state as u16).to_be_bytes());
+            pos -= count;
+            *v = state >> (8 * count);
             *v = ((*v / f) << 12) + (*v % f) + (cell >> 16);
         }
         for (dst, v) in out[offset..offset + 16]
@@ -543,7 +550,7 @@ pub fn encode_hist(
         {
             dst.copy_from_slice(&v.to_le_bytes());
         }
-        out[offset + 16..].reverse();
+        out.extend_from_slice(&back[pos..]);
         let len = (out.len() - offset) as u32;
         out[dir + 4 * i..dir + 4 * i + 4].copy_from_slice(&len.to_le_bytes());
     }
@@ -581,6 +588,102 @@ pub fn encode(
 mod tests {
     use super::*;
 
+    // Frozen scalar writer from 7fbf264. Compare full literal packets, not just a self roundtrip.
+    fn scalar_reference(
+        sym: &[u8],
+        ctx: &[u8],
+        k: usize,
+        rows: usize,
+        stripe: usize,
+        hist: &[u32],
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        let n = sym.len();
+        if n != ctx.len() {
+            return Err(Format("rANS context/symbol length mismatch"));
+        }
+        let mut table = [0; MAX_ROWS * 256];
+        build(hist, n, k, rows, stripe, Some((&mut table, out)))?;
+        let dir = out.len();
+        let stripes = n.div_ceil(stripe);
+        out.reserve(20 * stripes + 2 * n);
+        out.resize(dir + 4 * stripes, 0);
+        let mut seen = 0u64;
+        for (i, (a, c)) in sym.chunks(stripe).zip(ctx.chunks(stripe)).enumerate() {
+            let offset = out.len();
+            let mut x = [L; 4];
+            out.resize(offset + 16, 0);
+            for (j, (&s, &r)) in a.iter().zip(c).enumerate().rev() {
+                let (r, s) = (usize::from(r), usize::from(s));
+                if r >= rows || s >= k {
+                    return Err(Format("rANS symbol or context out of range"));
+                }
+                seen |= 1 << r;
+                let cell = table[r * k + s];
+                let f = cell & 0xffff;
+                if f == 0 {
+                    return Err(Format("missing rANS symbol frequency"));
+                }
+                let v = &mut x[j & 3];
+                while *v >= f << 19 {
+                    out.push(*v as u8);
+                    *v >>= 8;
+                }
+                *v = ((*v / f) << 12) + (*v % f) + (cell >> 16);
+            }
+            for (dst, v) in out[offset..offset + 16]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(x)
+            {
+                dst.copy_from_slice(&v.to_le_bytes());
+            }
+            out[offset + 16..].reverse();
+            let len = (out.len() - offset) as u32;
+            out[dir + 4 * i..dir + 4 * i + 4].copy_from_slice(&len.to_le_bytes());
+        }
+        let mask = u64::from(le32(&out[3..])) | (u64::from(out[7]) << 32);
+        if seen != mask {
+            return Err(Format("inconsistent rANS context histogram"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn writer_literal_matches_all_stripe_shapes_and_frequencies() {
+        let mut gold = Vec::new();
+        let mut actual = Vec::new();
+        for k in [16, 32, 64, 256] {
+            for n in [1, 2, 3, 4, 5, 8191, 8192, 8193, 32767, 32768, 32769, 65545] {
+                for kind in 0..3 {
+                    let mut state = 0x69ca10c5u32;
+                    let mut s = Vec::new();
+                    let mut c = Vec::new();
+                    let mut h = vec![0u32; k * 36];
+                    for i in 0..n {
+                        state ^= state << 13;
+                        state ^= state >> 17;
+                        state ^= state << 5;
+                        let r = if kind == 2 { (i / 11 + i % 3) % 36 } else { 0 };
+                        let sym = match kind {
+                            0 => 0,
+                            1 if state & 127 != 0 => 4,
+                            _ => (state as usize >> 16) % k,
+                        };
+                        s.push(sym as u8);
+                        c.push(r as u8);
+                        h[r * k + sym] += 1;
+                    }
+                    for stripe in [8192, 32768] {
+                        scalar_reference(&s, &c, k, 36, stripe, &h, &mut gold).unwrap();
+                        encode_hist(&s, &c, k, 36, stripe, &h, &mut actual).unwrap();
+                        assert_eq!(actual, gold, "k={k} n={n} kind={kind} stripe={stripe}");
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn equal_remainders_go_to_lower_symbol() {
         let mut f = [0u16; 5];
