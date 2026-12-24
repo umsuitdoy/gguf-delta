@@ -135,7 +135,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 benchmarks/release_validation/ab.py "$RUNNER_TEMP/validation-bin" "$RUNNER_TEMP/validation-data" "$RUNNER_TEMP/validation-results" --threads 3
+          python3 benchmarks/release_validation/ab.py "$RUNNER_TEMP/validation-bin" "$RUNNER_TEMP/validation-data" "$RUNNER_TEMP/validation-results/benchmark" --threads 3
+          python3 - <<'PY'
+          import json, os, pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"validation-results/benchmark/summary.json"
+          for r in json.loads(p.read_text()):
+              print(f'::notice::{r["direction"]} {r["operation"]}: wall {r["A"]["wall_s"]:.3f}s to {r["B"]["wall_s"]:.3f}s; CPU {r["A"]["cpu_s"]:.3f}s to {r["B"]["cpu_s"]:.3f}s; exact checks passed')
+          PY
       - name: Upload validation evidence
         if: always()
         uses: actions/upload-artifact@v4
