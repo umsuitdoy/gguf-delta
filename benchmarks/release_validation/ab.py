@@ -72,6 +72,23 @@ def main():
               round(rec["cpu_s"],4),flush=True)
         if expected_rc==0:
             assert cp.returncode==0,(cmd,cp.stderr)
+            cli=json.loads(cp.stdout)
+            assert cli["ok"] and cli["command"]==str(extra[0]),cli
+            assert cli["target_bytes"]==target.stat().st_size,cli
+            assert cli["base_bytes"]==base.stat().st_size,cli
+            assert cli["target_sha256"]==hashes[str(target)],cli
+            if str(extra[0])=="diff" or cli["kind"]!=2:
+                assert cli["base_sha256"]==hashes[str(base)],cli
+            if operation in ("diff","verify","apply_check"):
+                assert cli["kind"]==0 and cli["records"][5]>0,cli
+            if str(extra[0]) in ("verify","apply"):
+                assert cli["target_verified"],cli
+                if cli["kind"]!=2:
+                    assert cli["base_verified"],cli
+            if operation=="strict_diff_check":
+                reference=cli["reference_bytes"]
+                assert reference>0 and cli["guard_ran"],cli
+                assert 200*cli["patch_bytes"]<=201*reference,cli
         else:
             assert cp.returncode!=0,(cmd,cp.stdout)
         return rec
